@@ -175,6 +175,8 @@ model Borrow {
   fee                Int?
   /// 還球時回報：NORMAL | DAMAGED
   returnCondition    String?
+  /// 回報問題後「免掃碼改借」而來（這種借用不能再免掃碼改借一次）
+  viaReborrow        Boolean   @default(false)
 
   user          User           @relation(fields: [userId], references: [id])
   ball          Ball           @relation(fields: [ballId], references: [id])

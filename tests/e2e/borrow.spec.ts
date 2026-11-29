@@ -77,6 +77,8 @@ test.describe("Kiosk＋借還球＋付款（Phase 4）", () => {
       // 8. 付款頁 NT$30 → 模擬付款成功
       await expect(page).toHaveURL(/\/pay\/.+returned=1/);
       await expect(page.getByText("第 1 格已開啟，請放入球並關上格門。")).toBeVisible();
+      // 還球後頂部列的「借用中」立即消失
+      await expect(page.getByRole("link", { name: "借用中" })).toBeHidden();
       await expect(page.getByText(/點數 \+3/)).toBeVisible();
       await expect(page.getByText("3 單位 × NT$10")).toBeVisible();
       await expect(page.getByLabel("應付金額").or(page.getByText("NT$30").last())).toBeVisible();

@@ -51,12 +51,13 @@ async function unpaidTotal(db: Db | Tx, userId: string): Promise<number> {
   return debts.reduce((s, d) => s + Math.max(0, d.amount - d.discount), 0);
 }
 
-/** 使用者所屬（JOINED）揪團在此球場的有效保留（FR-8.4）。 */
-function findClaimableReservation(db: Db | Tx, userId: string, courtId: string) {
+/** 使用者所屬（JOINED）揪團在此球場的有效保留（FR-8.4）；已過期但排程尚未處理的不算。 */
+function findClaimableReservation(db: Db | Tx, userId: string, courtId: string, at: Date) {
   return db.reservation.findFirst({
     where: {
       courtId,
       status: "ACTIVE",
+      expiresAt: { gt: at },
       group: { members: { some: { userId, status: "JOINED" } } },
     },
     select: { id: true, groupId: true, expiresAt: true },
@@ -106,6 +107,7 @@ export async function decideScanAction(
   db: Db,
   userId: string,
   courtId: string,
+  at: Date,
 ): Promise<ScanDecision> {
   const user = await db.user.findUniqueOrThrow({
     where: { id: userId },
@@ -115,7 +117,7 @@ export async function decideScanAction(
   if (active)
     return { kind: active.courtId === courtId ? "RETURN" : "WRONG_COURT", borrow: active };
 
-  const reservation = await findClaimableReservation(db, userId, courtId);
+  const reservation = await findClaimableReservation(db, userId, courtId, at);
   return {
     kind: reservation ? "CLAIM" : "BORROW",
     eligibility: await checkEligibility(db, user, courtId, Boolean(reservation)),
@@ -137,13 +139,13 @@ export type BorrowError = IneligibleReason | "TOKEN_INVALID" | "NOT_ELIGIBLE";
 
 async function borrowInTx(
   tx: Tx,
-  input: { userId: string; courtId: string; at: Date; token?: string },
+  input: { userId: string; courtId: string; at: Date; token?: string; viaReborrow?: boolean },
 ): Promise<{ borrowId: string; slotNo: number; ballCode: string; claimed: boolean; dueAt: Date }> {
   const user = await tx.user.findUniqueOrThrow({
     where: { id: input.userId },
     select: { id: true, creditScore: true, isNccuVerified: true },
   });
-  const reservation = await findClaimableReservation(tx, user.id, input.courtId);
+  const reservation = await findClaimableReservation(tx, user.id, input.courtId, input.at);
   const check = await checkEligibility(tx, user, input.courtId, Boolean(reservation));
   if (!check.ok) throw new Abort(check);
 
@@ -183,6 +185,7 @@ async function borrowInTx(
       dueAt,
       status: "ACTIVE",
       rateApplied: rateFor(user),
+      viaReborrow: input.viaReborrow ?? false,
     },
     select: { id: true },
   });
@@ -270,11 +273,13 @@ export async function reportProblem(
         );
       }
 
-      // 上一位借用者（供管理者判定是誰弄壞的）
+      // 上一位借用者（供管理者判定是誰弄壞的）：只看「正常歸還」的借用，
+      // 只是回報問題而取消的人不是嫌疑人
       const previous = await tx.borrow.findFirst({
         where: {
           ballId: borrow.ballId,
           id: { not: borrow.id },
+          status: "RETURNED",
           borrowedAt: { lt: borrow.borrowedAt },
         },
         orderBy: { borrowedAt: "desc" },
@@ -332,34 +337,20 @@ export async function reborrowAfterProblem(
     return await db.$transaction(async (tx) => {
       const cancelled = await tx.borrow.findFirst({
         where: { id: input.cancelledBorrowId, userId: input.userId, status: "CANCELLED_PROBLEM" },
-        select: { courtId: true, borrowedAt: true, returnedAt: true },
+        select: { courtId: true, returnedAt: true, viaReborrow: true },
       });
       if (!cancelled?.returnedAt || !withinProblemGrace(cancelled.returnedAt, input.at)) {
         throw new Abort(fail("NOT_FOUND", "請重新到置物櫃掃描 QR Code 借球"));
       }
-      // 免掃碼改借只限一次：若被取消的這次借用本身就是「改借」來的，就要重新掃碼
-      // （避免「回報 → 改借 → 再回報」一直免費使用）
-      const cameFromReborrow = await tx.borrow.findFirst({
-        where: {
-          userId: input.userId,
-          courtId: cancelled.courtId,
-          status: "CANCELLED_PROBLEM",
-          returnedAt: {
-            lte: cancelled.borrowedAt,
-            gte: new Date(
-              cancelled.borrowedAt.getTime() - BORROW.PROBLEM_REPORT_GRACE_MIN * 60_000,
-            ),
-          },
-        },
-        select: { id: true },
-      });
-      if (cameFromReborrow) {
+      // 免掃碼改借只限一次：改借來的這顆又有問題，就要重新掃碼（避免一直免費使用）
+      if (cancelled.viaReborrow) {
         throw new Abort(fail("NOT_FOUND", "這顆也有問題嗎？請重新掃描置物櫃上的 QR Code 再借一次"));
       }
       const r = await borrowInTx(tx, {
         userId: input.userId,
         courtId: cancelled.courtId,
         at: input.at,
+        viaReborrow: true,
       });
       return { ok: true as const, ...r };
     });
@@ -470,7 +461,7 @@ export async function returnWithToken(
           at: input.at,
         });
         creditDelta = r.applied;
-      } else if (!damaged) {
+      } else if (!damaged && !borrow.isOverdue) {
         const r = await applyCreditChange(tx, {
           userId: input.userId,
           delta: CREDIT.ON_TIME_RETURN,

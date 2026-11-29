@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { KIOSK } from "@/config/rules";
@@ -25,6 +26,8 @@ export async function confirmBorrowAction(
   await ensureClockSynced();
   const r = await borrowWithToken(prisma, { userId: user.id, token: token.data, at: now() });
   if (!r.ok) return { status: "error", message: r.message };
+  // 頂部列的「借用中」狀態在 layout 裡，需一併更新
+  revalidatePath("/", "layout");
   redirect(`/borrow/current?opened=${r.slotNo}${r.claimed ? "&claimed=1" : ""}`);
 }
 
@@ -76,5 +79,7 @@ export async function confirmReturnAction(
   if (!r.ok) return { status: "error", message: r.message, values };
 
   // 信用／點數變動由付款頁從資料庫讀取，不放在網址上
+  // 頂部列的「借用中」狀態在 layout 裡，需一併更新
+  revalidatePath("/", "layout");
   redirect(r.paymentId ? `/pay/${r.paymentId}?returned=${r.slotNo}` : "/me");
 }

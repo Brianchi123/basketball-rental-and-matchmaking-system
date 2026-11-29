@@ -156,14 +156,14 @@ describe("借球（FR-4、T-K2、T-K3）", () => {
   it("借球前檢查依序：已有借用 → 欠款 → 信用 < 60 → 沒球", async () => {
     const court = await createTestCourt(prisma, 1);
     const suspended = await createTestUser(prisma, T0, { creditScore: CREDIT.SUSPEND_BELOW - 1 });
-    let d = await decideScanAction(prisma, suspended.id, court.id);
+    let d = await decideScanAction(prisma, suspended.id, court.id, T0);
     expect(d).toMatchObject({ kind: "BORROW", eligibility: { ok: false, error: "SUSPENDED" } });
 
     // 有欠款優先於信用
     await prisma.payment.create({
       data: { userId: suspended.id, type: "RENTAL", amount: 40, status: "FAILED", createdAt: T0 },
     });
-    d = await decideScanAction(prisma, suspended.id, court.id);
+    d = await decideScanAction(prisma, suspended.id, court.id, T0);
     expect(d).toMatchObject({ eligibility: { ok: false, error: "HAS_DEBT" } });
     const r = await borrowWithToken(prisma, {
       userId: suspended.id,
@@ -181,7 +181,7 @@ describe("借球（FR-4、T-K2、T-K3）", () => {
       at: at(MIN),
     });
     const late = await createTestUser(prisma, T0);
-    d = await decideScanAction(prisma, late.id, court.id);
+    d = await decideScanAction(prisma, late.id, court.id, T0);
     expect(d).toMatchObject({ eligibility: { ok: false, error: "NO_BALL" } });
   });
 
@@ -190,7 +190,7 @@ describe("借球（FR-4、T-K2、T-K3）", () => {
     const user = await createTestUser(prisma, T0);
     await borrowWithToken(prisma, { userId: user.id, token: await tokenFor(c1.id), at: T0 });
 
-    const other = await decideScanAction(prisma, user.id, c2.id);
+    const other = await decideScanAction(prisma, user.id, c2.id, T0);
     expect(other).toMatchObject({ kind: "WRONG_COURT", borrow: { court: { code: c1.code } } });
     const ret = await returnWithToken(prisma, {
       userId: user.id,
@@ -200,7 +200,7 @@ describe("借球（FR-4、T-K2、T-K3）", () => {
       at: at(10 * MIN),
     });
     expect(ret).toMatchObject({ ok: false, error: "WRONG_COURT" });
-    expect(await decideScanAction(prisma, user.id, c1.id)).toMatchObject({ kind: "RETURN" });
+    expect(await decideScanAction(prisma, user.id, c1.id, T0)).toMatchObject({ kind: "RETURN" });
   });
 });
 
@@ -585,5 +585,174 @@ describe("模擬付款（FR-5.3、5.4）", () => {
       at: T0,
     });
     expect(r).toMatchObject({ ok: false, error: "METHOD_REQUIRED" });
+  });
+});
+
+describe("code review 回歸測試", () => {
+  beforeEach(() => clearDatabase(prisma));
+
+  it("優惠券不能折抵遺失／損壞賠償", async () => {
+    const user = await createTestUser(prisma, T0);
+    const court = await createTestCourt(prisma, 1);
+    const ball = await prisma.ball.findFirstOrThrow({ where: { courtId: court.id } });
+    const borrow = await prisma.borrow.create({
+      data: {
+        userId: user.id,
+        ballId: ball.id,
+        courtId: court.id,
+        borrowedAt: T0,
+        dueAt: at(180 * MIN),
+        status: "LOST",
+        rateApplied: 20,
+      },
+    });
+    const payment = await prisma.payment.create({
+      data: {
+        userId: user.id,
+        borrowId: borrow.id,
+        type: "LOST_COMPENSATION",
+        amount: 500,
+        status: "PENDING",
+        createdAt: T0,
+      },
+    });
+    const coupon = await prisma.coupon.create({
+      data: { userId: user.id, type: "DISCOUNT_10", expiresAt: at(60 * MIN), createdAt: T0 },
+    });
+    const r = await settlePayment(prisma, {
+      userId: user.id,
+      paymentId: payment.id,
+      outcome: "success",
+      method: "LINEPAY",
+      couponId: coupon.id,
+      at: T0,
+    });
+    expect(r).toMatchObject({ ok: false, error: "COUPON_INVALID" });
+  });
+
+  it("已過期（排程尚未處理）的保留不能領取，改走一般借球檢查", async () => {
+    const court = await createTestCourt(prisma, 1);
+    const me = await createTestUser(prisma, T0);
+    const group = await prisma.group.create({
+      data: {
+        organizerId: me.id,
+        courtId: court.id,
+        startAt: at(-20 * MIN),
+        durationMin: 60,
+        targetPlayers: 2,
+        level: "CASUAL",
+        status: "FULL",
+        createdAt: T0,
+      },
+    });
+    await prisma.groupMember.create({
+      data: { groupId: group.id, userId: me.id, status: "JOINED", joinedAt: T0 },
+    });
+    await prisma.reservation.create({
+      data: {
+        groupId: group.id,
+        courtId: court.id,
+        createdById: me.id,
+        createdAt: at(-35 * MIN),
+        expiresAt: at(-5 * MIN),
+        status: "ACTIVE",
+      },
+    });
+    const d = await decideScanAction(prisma, me.id, court.id, T0);
+    expect(d.kind).toBe("BORROW");
+  });
+
+  it("上一位借用者不含「只是回報問題」的人", async () => {
+    const court = await createTestCourt(prisma, 1);
+    const [a, b, c] = [
+      await createTestUser(prisma, T0),
+      await createTestUser(prisma, T0),
+      await createTestUser(prisma, T0),
+    ];
+    // A 正常借還 1 號球
+    await borrowWithToken(prisma, { userId: a.id, token: await tokenFor(court.id), at: T0 });
+    await returnWithToken(prisma, {
+      userId: a.id,
+      token: await tokenFor(court.id, at(MIN)),
+      condition: "NORMAL",
+      description: "",
+      at: at(MIN),
+    });
+    await prisma.payment.updateMany({ data: { status: "PAID" } });
+    // B 借了回報問題；管理者檢查後放回可借
+    const bb = await borrowWithToken(prisma, {
+      userId: b.id,
+      token: await tokenFor(court.id, at(2 * MIN)),
+      at: at(2 * MIN),
+    });
+    if (!bb.ok) throw new Error(bb.message);
+    await reportProblem(prisma, {
+      userId: b.id,
+      borrowId: bb.borrowId,
+      problemType: "LEAK",
+      description: "",
+      at: at(3 * MIN),
+    });
+    await prisma.ball.updateMany({ data: { status: "AVAILABLE" } });
+    // C 借了也回報 → 嫌疑人應為 A
+    const cb = await borrowWithToken(prisma, {
+      userId: c.id,
+      token: await tokenFor(court.id, at(10 * MIN)),
+      at: at(10 * MIN),
+    });
+    if (!cb.ok) throw new Error(cb.message);
+    await reportProblem(prisma, {
+      userId: c.id,
+      borrowId: cb.borrowId,
+      problemType: "LEAK",
+      description: "",
+      at: at(11 * MIN),
+    });
+    const last = await prisma.damageReport.findFirstOrThrow({ where: { reporterId: c.id } });
+    expect(last.suspectUserId).toBe(a.id);
+  });
+
+  it("固定時鐘下（借、回報、改借同一時間）仍可改借一次", async () => {
+    const court = await createTestCourt(prisma, 2);
+    const me = await createTestUser(prisma, T0);
+    const b = await borrowWithToken(prisma, {
+      userId: me.id,
+      token: await tokenFor(court.id),
+      at: T0,
+    });
+    if (!b.ok) throw new Error(b.message);
+    await reportProblem(prisma, {
+      userId: me.id,
+      borrowId: b.borrowId,
+      problemType: "LEAK",
+      description: "",
+      at: T0,
+    });
+    const r = await reborrowAfterProblem(prisma, {
+      userId: me.id,
+      cancelledBorrowId: b.borrowId,
+      at: T0,
+    });
+    expect(r.ok).toBe(true);
+  });
+
+  it("已被標記逾期（時間快轉後又倒回）的借用，還球不給準時獎勵", async () => {
+    const court = await createTestCourt(prisma, 1);
+    const me = await createTestUser(prisma, T0, { creditScore: 90 });
+    const b = await borrowWithToken(prisma, {
+      userId: me.id,
+      token: await tokenFor(court.id),
+      at: T0,
+    });
+    if (!b.ok) throw new Error(b.message);
+    await prisma.borrow.update({ where: { id: b.borrowId }, data: { isOverdue: true } });
+    const r = await returnWithToken(prisma, {
+      userId: me.id,
+      token: await tokenFor(court.id, at(MIN)),
+      condition: "NORMAL",
+      description: "",
+      at: at(MIN),
+    });
+    expect(r).toMatchObject({ ok: true, creditDelta: 0, pointsAwarded: 0 });
   });
 });

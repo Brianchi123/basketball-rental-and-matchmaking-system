@@ -1,5 +1,5 @@
 import type { CouponType } from "@/config/rules";
-import type { PaymentMethod } from "@/lib/enums";
+import { UNPAID_PAYMENT_STATUSES, type PaymentMethod } from "@/lib/enums";
 import { applyCoupon, billingUnits } from "@/server/services/pricing";
 import { type Db, type Result, fail } from "@/server/types";
 
@@ -35,7 +35,7 @@ export async function getPaymentForUser(db: Db, paymentId: string, userId: strin
   if (!payment) return null;
 
   const coupons =
-    payment.status === "PAID"
+    payment.status === "PAID" || payment.type !== "RENTAL"
       ? []
       : await db.coupon.findMany({
           where: { userId, usedAt: null, expiresAt: { gt: at } },
@@ -69,7 +69,7 @@ export async function getPaymentForUser(db: Db, paymentId: string, userId: strin
 /** 未付款項（欠款），舊的在前。 */
 export function listUnpaidPayments(db: Db, userId: string) {
   return db.payment.findMany({
-    where: { userId, status: { in: ["PENDING", "FAILED"] } },
+    where: { userId, status: { in: [...UNPAID_PAYMENT_STATUSES] } },
     orderBy: { createdAt: "asc" },
     select: { id: true },
   });
@@ -98,7 +98,13 @@ export async function settlePayment(
   return db.$transaction(async (tx) => {
     const payment = await tx.payment.findFirst({
       where: { id: input.paymentId, userId: input.userId },
-      select: { id: true, amount: true, status: true, borrow: { select: { rateApplied: true } } },
+      select: {
+        id: true,
+        type: true,
+        amount: true,
+        status: true,
+        borrow: { select: { rateApplied: true } },
+      },
     });
     if (!payment) return fail("NOT_FOUND", "找不到這筆付款");
     if (payment.status === "PAID") return fail("ALREADY_PAID", "這筆已經付過了");
@@ -114,8 +120,10 @@ export async function settlePayment(
         },
         select: { type: true },
       });
-      // 優惠券只折抵借用費
-      if (!coupon || !payment.borrow) return fail("COUPON_INVALID", "這張優惠券不能用了");
+      // 優惠券只折抵借用費（遺失／損壞賠償不能用）
+      if (!coupon || payment.type !== "RENTAL" || !payment.borrow) {
+        return fail("COUPON_INVALID", "這張優惠券不能用了");
+      }
       couponType = coupon.type as CouponType;
     }
     const { discount, payable } = applyCoupon(

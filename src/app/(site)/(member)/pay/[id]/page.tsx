@@ -128,7 +128,7 @@ export default async function PayPage({
           <PayForm
             paymentId={p.id}
             amount={p.amount}
-            rate={b ? b.rateApplied : null}
+            rate={b && p.type === "RENTAL" ? b.rateApplied : null}
             coupons={p.coupons.map((c) => ({
               id: c.id,
               type: c.type,

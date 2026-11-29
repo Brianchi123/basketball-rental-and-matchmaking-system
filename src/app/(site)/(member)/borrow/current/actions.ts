@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { KIOSK } from "@/config/rules";
@@ -49,6 +50,8 @@ export async function reportProblemAction(
   await ensureClockSynced();
   const r = await reportProblem(prisma, { userId: user.id, ...parsed.data, at: now() });
   if (!r.ok) return { status: "error", message: r.message, values };
+  // 頂部列的「借用中」狀態在 layout 裡，需一併更新
+  revalidatePath("/", "layout");
   redirect(`/borrow/current?problem=${parsed.data.borrowId}&slot=${r.slotNo}`);
 }
 
@@ -64,5 +67,7 @@ export async function reborrowAction(_prev: FormState, formData: FormData): Prom
     at: now(),
   });
   if (!r.ok) return { status: "error", message: r.message };
+  // 頂部列的「借用中」狀態在 layout 裡，需一併更新
+  revalidatePath("/", "layout");
   redirect(`/borrow/current?opened=${r.slotNo}`);
 }

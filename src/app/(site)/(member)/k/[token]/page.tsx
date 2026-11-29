@@ -10,7 +10,7 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
-import { BORROW, CREDIT, POINTS } from "@/config/rules";
+import { BORROW, CREDIT, KIOSK, POINTS } from "@/config/rules";
 import { requireUser } from "@/lib/auth";
 import { now } from "@/lib/clock";
 import { ballLabel, shortLabel } from "@/lib/court-pins";
@@ -63,7 +63,7 @@ export default async function ScanPage({ params }: { params: Promise<{ token: st
           {t.problem === "USED"
             ? "這個 QR Code 已經被使用過了，請掃置物櫃螢幕上最新的那一個。"
             : t.problem === "EXPIRED"
-              ? "QR Code 每 30 秒更新、60 秒內有效，請掃置物櫃螢幕上最新的那一個。"
+              ? `QR Code 每 ${KIOSK.TOKEN_ROTATE_SEC} 秒更新、${KIOSK.TOKEN_VALID_SEC} 秒內有效，請掃置物櫃螢幕上最新的那一個。`
               : "找不到這個 QR Code。"}
         </p>
         <Link
@@ -79,7 +79,7 @@ export default async function ScanPage({ params }: { params: Promise<{ token: st
 
   const court = t.court;
   const label = shortLabel(court);
-  const decision = await decideScanAction(prisma, user.id, court.id);
+  const decision = await decideScanAction(prisma, user.id, court.id, at);
 
   if (decision.kind === "WRONG_COURT") {
     return (
@@ -88,8 +88,8 @@ export default async function ScanPage({ params }: { params: Promise<{ token: st
         title={`請到 ${decision.borrow.court.name} 還球`}
       >
         <p className="text-muted-foreground text-[15px]">
-          你手上的球（{decision.borrow.ball.code}）是在 {shortLabel(decision.borrow.court)}{" "}
-          借的，要還回同一個置物櫃。 這裡是 {court.name}。
+          你手上的是 {ballLabel(decision.borrow.court, decision.borrow.ball.slotNo)}
+          ，要還回同一個置物櫃。這裡是 {court.name}。
         </p>
         <Link
           href={`/?court=${decision.borrow.court.code}`}
