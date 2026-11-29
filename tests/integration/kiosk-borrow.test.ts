@@ -380,6 +380,50 @@ describe("回報球有問題（FR-4.4、T-P4）", () => {
     expect(again).toMatchObject({ ok: true, slotNo: 2 });
   });
 
+  it("免掃碼改借只限一次：改借來的球再回報後要重新掃碼", async () => {
+    const court = await createTestCourt(prisma, 3);
+    const me = await createTestUser(prisma, T0);
+    const b1 = await borrowWithToken(prisma, {
+      userId: me.id,
+      token: await tokenFor(court.id),
+      at: T0,
+    });
+    if (!b1.ok) throw new Error(b1.message);
+    await reportProblem(prisma, {
+      userId: me.id,
+      borrowId: b1.borrowId,
+      problemType: "LEAK",
+      description: "",
+      at: at(MIN),
+    });
+    const b2 = await reborrowAfterProblem(prisma, {
+      userId: me.id,
+      cancelledBorrowId: b1.borrowId,
+      at: at(2 * MIN),
+    });
+    if (!b2.ok) throw new Error(b2.message);
+    await reportProblem(prisma, {
+      userId: me.id,
+      borrowId: b2.borrowId,
+      problemType: "LEAK",
+      description: "",
+      at: at(3 * MIN),
+    });
+    const b3 = await reborrowAfterProblem(prisma, {
+      userId: me.id,
+      cancelledBorrowId: b2.borrowId,
+      at: at(4 * MIN),
+    });
+    expect(b3).toMatchObject({ ok: false, error: "NOT_FOUND" });
+    // 重新掃碼仍可借
+    const b4 = await borrowWithToken(prisma, {
+      userId: me.id,
+      token: await tokenFor(court.id, at(5 * MIN)),
+      at: at(5 * MIN),
+    });
+    expect(b4.ok).toBe(true);
+  });
+
   it("超過 5 分鐘不能用回報問題取消", async () => {
     const court = await createTestCourt(prisma, 1);
     const me = await createTestUser(prisma, T0);

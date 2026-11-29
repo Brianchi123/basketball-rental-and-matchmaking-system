@@ -23,6 +23,8 @@ test.describe("Kiosk＋借還球＋付款（Phase 4）", () => {
     page,
     browser,
   }) => {
+    // 含兩次等待時間快轉生效（各約 5.5 秒），比預設 30 秒長
+    test.setTimeout(90_000);
     const kioskCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const kiosk = await kioskCtx.newPage();
     try {
@@ -33,7 +35,9 @@ test.describe("Kiosk＋借還球＋付款（Phase 4）", () => {
       // 2. 開 Kiosk 頁
       await kiosk.goto(`/kiosk/C01?key=${encodeURIComponent(kioskKey("C01"))}`);
       await expect(kiosk.getByRole("heading", { name: /用手機相機掃描/ })).toBeVisible();
-      await expect(kiosk.getByTestId("short-code")).toHaveText(/^\d{6}$/);
+      await expect(kiosk.getByTestId("short-code")).toHaveText(/^\d{3} \d{3}$/);
+      await expect(kiosk.getByText(/\/scan 輸入代碼/)).toBeVisible();
+      await expect(kiosk.getByRole("img", { name: /置物櫃：6 格有球/ })).toBeVisible();
       const token1 = await kioskToken(kiosk);
 
       // 3. 手機開啟 QR 網址：未登入 → 登入 → 回到掃碼頁 → 確認借球
@@ -51,6 +55,7 @@ test.describe("Kiosk＋借還球＋付款（Phase 4）", () => {
 
       // 4. Kiosk 顯示開格，並換新 QR
       await expect(kiosk.getByText("第 1 格已開啟")).toBeVisible({ timeout: 5_000 });
+      await expect(kiosk.getByRole("img", { name: "置物櫃第 1 格已開啟" })).toBeVisible();
       await expect(kiosk.getByText("請取球")).toBeVisible();
 
       // 5. 地圖變 5 顆
@@ -76,7 +81,8 @@ test.describe("Kiosk＋借還球＋付款（Phase 4）", () => {
       await expect(page.getByText("3 單位 × NT$10")).toBeVisible();
       await expect(page.getByLabel("應付金額").or(page.getByText("NT$30").last())).toBeVisible();
       await page.getByRole("button", { name: "模擬付款成功" }).click();
-      await expect(page.getByRole("heading", { name: "付款完成" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "球還好了，付款完成" })).toBeVisible();
+      await expect(page.getByText("已放回 A1 第 1 格，記得關上格門")).toBeVisible();
 
       await expect(kiosk.getByText("請放入球，並關上格門")).toBeVisible({ timeout: 5_000 });
 
@@ -96,7 +102,7 @@ test.describe("Kiosk＋借還球＋付款（Phase 4）", () => {
     const kiosk = await kioskCtx.newPage();
     try {
       await kiosk.goto(`/kiosk/C02?key=${encodeURIComponent(kioskKey("C02"))}`);
-      const code = (await kiosk.getByTestId("short-code").textContent())!.trim();
+      const code = (await kiosk.getByTestId("short-code").getAttribute("data-code"))!;
 
       // player5：一般會員、沒有借用中的球（general 可能已在 auth 測試完成政大驗證）
       await login(page, "player5@demo.test", undefined, "/scan");

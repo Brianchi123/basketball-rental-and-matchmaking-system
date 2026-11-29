@@ -4,7 +4,7 @@ import { ChevronRight, KeyRound, Megaphone, Plus, QrCode, Users, X } from "lucid
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { GROUP, KIOSK } from "@/config/rules";
+import { GROUP } from "@/config/rules";
 import { shortLabel } from "@/lib/court-pins";
 import { formatDistance } from "@/lib/geo";
 import { type CourtSummary, needsRecommendation, recommendNearby } from "@/server/services/court";
@@ -172,7 +172,7 @@ function BorrowHint({ label, compact }: { label: string; compact?: boolean }) {
         className="text-primary mt-1 inline-flex min-h-11 items-center gap-1.5 text-[15px] font-medium underline"
       >
         <KeyRound className="size-4" aria-hidden />
-        相機掃不到？輸入 {KIOSK.SHORT_CODE_LENGTH} 碼代碼
+        相機掃不到？輸入代碼
       </Link>
     </div>
   );

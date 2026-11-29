@@ -157,9 +157,9 @@ export default async function MePage() {
             <li key={b.id} className="flex items-start justify-between gap-3 py-3">
               <div className="min-w-0">
                 <p className="font-medium">
-                  {b.court.code} {b.court.name}
+                  {b.court.name}
                   <span className="text-muted-foreground ml-2 text-sm font-normal">
-                    {b.ball.code}
+                    第 {b.ball.slotNo} 格
                   </span>
                 </p>
                 <p className="text-muted-foreground text-sm">{formatDateTime(b.borrowedAt)}</p>
@@ -188,7 +188,7 @@ export default async function MePage() {
               >
                 <div className="min-w-0">
                   <p className="font-medium">
-                    {g.court.code} {g.court.name}
+                    {g.court.name}
                     {g.isOrganizer && (
                       <span className="text-muted-foreground ml-2 text-sm font-normal">發起人</span>
                     )}

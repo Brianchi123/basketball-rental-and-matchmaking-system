@@ -1,4 +1,4 @@
-import { Basketball, CircleUserRound, Timer } from "lucide-react";
+import { Basketball, CircleUserRound, QrCode, Timer } from "lucide-react";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { getCurrentUser, isAdmin } from "@/lib/auth";
@@ -16,6 +16,15 @@ export async function SiteHeader() {
           <span>球場籃球</span>
         </Link>
         <nav aria-label="帳號" className="flex min-w-0 items-center gap-1">
+          {/* 相機掃不到 QR 時的備案入口（FR-3.6），任何頁面都找得到 */}
+          <Link
+            href="/scan"
+            aria-label="輸入置物櫃代碼"
+            title="輸入置物櫃代碼"
+            className={buttonVariants({ variant: "ghost", size: "icon" })}
+          >
+            <QrCode aria-hidden />
+          </Link>
           {borrowing && (
             <Link
               href="/borrow/current"
@@ -36,7 +45,7 @@ export async function SiteHeader() {
           {user ? (
             <Link
               href="/me"
-              className={buttonVariants({ variant: "ghost", className: "max-w-48" })}
+              className={buttonVariants({ variant: "ghost", className: "max-w-36" })}
             >
               <CircleUserRound aria-hidden />
               <span className="truncate">{user.nickname}</span>

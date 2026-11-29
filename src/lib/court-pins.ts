@@ -27,3 +27,8 @@ export function fanOffsets<T extends LatLng & { code: string }>(
   for (const g of groups) g.forEach((c, i) => (out[c.code] = (i - (g.length - 1) / 2) * step));
   return out;
 }
+
+/** 使用者看到的球名稱：「A7 第 1 格的球」（球編號 B-C07-01 只給管理者看）。 */
+export function ballLabel(court: { code: string; name: string }, slotNo: number): string {
+  return `${shortLabel(court)} 第 ${slotNo} 格的球`;
+}

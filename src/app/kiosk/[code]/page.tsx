@@ -24,7 +24,9 @@ export default async function KioskPage({
       <main className="grid min-h-dvh place-items-center bg-neutral-950 p-8 text-center text-white">
         <div>
           <h1 className="text-3xl font-semibold">置物櫃無法啟動</h1>
-          <p className="mt-3 text-lg text-white/70">網址中的球場代號或 kioskKey 不正確。</p>
+          <p className="mt-3 text-lg text-white/70">
+            置物櫃網址不完整或已失效，請向管理者取得正確的網址（執行 npm run db:seed 時會列出）。
+          </p>
         </div>
       </main>
     );

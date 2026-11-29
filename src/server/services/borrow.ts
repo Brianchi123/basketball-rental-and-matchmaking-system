@@ -332,10 +332,29 @@ export async function reborrowAfterProblem(
     return await db.$transaction(async (tx) => {
       const cancelled = await tx.borrow.findFirst({
         where: { id: input.cancelledBorrowId, userId: input.userId, status: "CANCELLED_PROBLEM" },
-        select: { courtId: true, returnedAt: true },
+        select: { courtId: true, borrowedAt: true, returnedAt: true },
       });
       if (!cancelled?.returnedAt || !withinProblemGrace(cancelled.returnedAt, input.at)) {
         throw new Abort(fail("NOT_FOUND", "請重新到置物櫃掃描 QR Code 借球"));
+      }
+      // 免掃碼改借只限一次：若被取消的這次借用本身就是「改借」來的，就要重新掃碼
+      // （避免「回報 → 改借 → 再回報」一直免費使用）
+      const cameFromReborrow = await tx.borrow.findFirst({
+        where: {
+          userId: input.userId,
+          courtId: cancelled.courtId,
+          status: "CANCELLED_PROBLEM",
+          returnedAt: {
+            lte: cancelled.borrowedAt,
+            gte: new Date(
+              cancelled.borrowedAt.getTime() - BORROW.PROBLEM_REPORT_GRACE_MIN * 60_000,
+            ),
+          },
+        },
+        select: { id: true },
+      });
+      if (cameFromReborrow) {
+        throw new Abort(fail("NOT_FOUND", "這顆也有問題嗎？請重新掃描置物櫃上的 QR Code 再借一次"));
       }
       const r = await borrowInTx(tx, {
         userId: input.userId,

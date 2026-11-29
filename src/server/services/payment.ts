@@ -21,12 +21,13 @@ export async function getPaymentForUser(db: Db, paymentId: string, userId: strin
       coupon: { select: { type: true } },
       borrow: {
         select: {
+          id: true,
           borrowedAt: true,
           returnedAt: true,
           rateApplied: true,
           isOverdue: true,
-          court: { select: { name: true } },
-          ball: { select: { code: true } },
+          court: { select: { code: true, name: true } },
+          ball: { select: { slotNo: true } },
         },
       },
     },
@@ -48,7 +49,30 @@ export async function getPaymentForUser(db: Db, paymentId: string, userId: strin
       ? billingUnits(borrow.returnedAt.getTime() - borrow.borrowedAt.getTime())
       : null;
 
-  return { ...payment, units, coupons };
+  // 這次還球得到／被扣的信用與點數（refId = 借用 id），付款完成後仍顯示
+  const rewards = borrow
+    ? await Promise.all([
+        db.creditEvent.aggregate({
+          where: { userId, refId: borrow.id },
+          _sum: { delta: true },
+        }),
+        db.pointTransaction.aggregate({
+          where: { userId, refId: borrow.id },
+          _sum: { delta: true },
+        }),
+      ]).then(([c, p]) => ({ credit: c._sum.delta ?? 0, points: p._sum.delta ?? 0 }))
+    : null;
+
+  return { ...payment, units, coupons, rewards };
+}
+
+/** 未付款項（欠款），舊的在前。 */
+export function listUnpaidPayments(db: Db, userId: string) {
+  return db.payment.findMany({
+    where: { userId, status: { in: ["PENDING", "FAILED"] } },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
 }
 export type PaymentView = NonNullable<Awaited<ReturnType<typeof getPaymentForUser>>>;
 

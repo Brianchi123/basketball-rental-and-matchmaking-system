@@ -75,8 +75,6 @@ export async function confirmReturnAction(
   });
   if (!r.ok) return { status: "error", message: r.message, values };
 
-  const q = new URLSearchParams({ returned: String(r.slotNo) });
-  if (r.creditDelta) q.set("credit", String(r.creditDelta));
-  if (r.pointsAwarded) q.set("points", String(r.pointsAwarded));
-  redirect(r.paymentId ? `/pay/${r.paymentId}?${q}` : `/me?${q}`);
+  // 信用／點數變動由付款頁從資料庫讀取，不放在網址上
+  redirect(r.paymentId ? `/pay/${r.paymentId}?returned=${r.slotNo}` : "/me");
 }

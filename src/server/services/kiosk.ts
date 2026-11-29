@@ -77,12 +77,15 @@ export async function inspectToken(db: Db, token: string, at: Date) {
     select: {
       id: true,
       usedAt: true,
+      usedByUserId: true,
       expiresAt: true,
       court: { select: { id: true, code: true, name: true } },
     },
   });
   if (!row) return { ok: false as const, problem: "NOT_FOUND" as TokenProblem };
-  if (row.usedAt) return { ok: false as const, problem: "USED" as TokenProblem };
+  if (row.usedAt) {
+    return { ok: false as const, problem: "USED" as TokenProblem, usedByUserId: row.usedByUserId };
+  }
   if (row.expiresAt.getTime() <= at.getTime()) {
     return { ok: false as const, problem: "EXPIRED" as TokenProblem };
   }
@@ -156,16 +159,29 @@ export async function latestKioskFeedback(
   return { kind: take ? "TAKE" : "PUT", slotNo: ev.ball.slotNo, secondsLeft };
 }
 
+export type SlotState = "BALL" | "EMPTY" | "SERVICE";
+
+function slotState(status: string): SlotState {
+  if (status === "AVAILABLE") return "BALL";
+  if (status === "BORROWED" || status === "LOST") return "EMPTY";
+  return "SERVICE"; // 待檢查、損壞、維修
+}
+
 /** Kiosk 畫面所需的全部狀態（每 2 秒輪詢）。 */
 export async function getKioskState(
   db: Db,
   court: { id: string; code: string; name: string },
   at: Date,
 ) {
-  const [token, available, feedback] = await Promise.all([
+  const [token, available, feedback, balls] = await Promise.all([
     currentKioskToken(db, court.id, at),
     getAvailableCount(db, court.id),
     latestKioskFeedback(db, court.id, at),
+    db.ball.findMany({
+      where: { courtId: court.id },
+      orderBy: { slotNo: "asc" },
+      select: { slotNo: true, status: true },
+    }),
   ]);
   const rotateAt = token.createdAt.getTime() + KIOSK.TOKEN_ROTATE_SEC * SEC_MS;
   return {
@@ -175,6 +191,10 @@ export async function getKioskState(
     shortCode: token.shortCode,
     /** 距離換新 QR 的秒數（以伺服器 now() 計算，支援時間快轉） */
     secondsToRotate: Math.max(0, Math.ceil((rotateAt - at.getTime()) / SEC_MS)),
+    /** 這個 QR 還有幾秒有效（斷線時用來判斷畫面上的 QR 是否已失效） */
+    secondsToExpire: Math.max(0, Math.floor((token.expiresAt.getTime() - at.getTime()) / SEC_MS)),
+    /** 置物櫃格位：有球／借出（空格）／檢修中 */
+    slots: balls.map((b) => ({ slotNo: b.slotNo, state: slotState(b.status) })),
     feedback,
   };
 }

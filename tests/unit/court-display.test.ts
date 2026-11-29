@@ -114,3 +114,12 @@ describe("距離格式邊界", () => {
     expect(formatDistance(996)).toBe("1.0 km");
   });
 });
+
+describe("跨日時間顯示", () => {
+  it("同一天只顯示時間，跨日加上日期", async () => {
+    const { formatTimeFrom } = await import("@/lib/format");
+    const ref = new Date("2026-12-01T21:16:00+08:00");
+    expect(formatTimeFrom(new Date("2026-12-01T23:50:00+08:00"), ref)).toBe("23:50");
+    expect(formatTimeFrom(new Date("2026-12-02T00:16:00+08:00"), ref)).toBe("12/2（三）00:16");
+  });
+});

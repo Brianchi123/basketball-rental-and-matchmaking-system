@@ -45,10 +45,8 @@ export async function settlePaymentAction(
       : { status: "error", message: r.message, values };
   }
   revalidatePath("/me");
+  revalidatePath(`/pay/${parsed.data.paymentId}`);
   if (r.status === "PAID") redirect(`/pay/${parsed.data.paymentId}?done=1`);
-  return {
-    status: "error",
-    message: "付款失敗（模擬）。這筆已列入欠款，可以在這裡或「我的」頁面重新付款。",
-    values,
-  };
+  // 失敗原因由頁面上的「付款失敗，已列入欠款」顯示，這裡不重複
+  return { status: "error", values };
 }

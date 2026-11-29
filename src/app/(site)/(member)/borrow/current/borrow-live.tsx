@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { BORROW, KIOSK } from "@/config/rules";
 import { initialFormState } from "@/lib/action-state";
 import { DAMAGE_PROBLEM_LABELS, DAMAGE_PROBLEM_TYPES } from "@/lib/enums";
-import { formatNT, formatTime } from "@/lib/format";
+import { formatNT, formatTime, formatTimeFrom } from "@/lib/format";
 import { billingUnits } from "@/server/services/pricing";
 import { reborrowAction, reportProblemAction } from "./actions";
 
@@ -77,7 +77,8 @@ export function BorrowLive({
         </div>
         <div className={`col-span-2 px-4 py-3 ${overdue ? "bg-destructive/5" : ""}`}>
           <dt className="text-muted-foreground text-sm">
-            {overdue ? "已逾期" : "距離到期"}（{formatTime(new Date(borrow.dueAtMs))} 到期）
+            {overdue ? "已逾期" : "距離到期"}（
+            {formatTimeFrom(new Date(borrow.dueAtMs), new Date(borrow.borrowedAtMs))} 到期）
           </dt>
           <dd className={`tabular text-3xl font-bold ${overdue ? "text-destructive" : ""}`}>
             {duration(Math.abs(remaining))}

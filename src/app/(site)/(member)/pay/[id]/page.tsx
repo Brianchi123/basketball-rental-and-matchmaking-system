@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { buttonVariants } from "@/components/ui/button";
 import { COUPONS, type CouponType } from "@/config/rules";
 import { requireUser } from "@/lib/auth";
+import { shortLabel } from "@/lib/court-pins";
 import { now } from "@/lib/clock";
 import { PAYMENT_TYPE_LABELS, type PaymentType } from "@/lib/enums";
 import { formatDateTime, formatNT, formatTime } from "@/lib/format";
@@ -21,38 +22,41 @@ export default async function PayPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ returned?: string; credit?: string; points?: string; done?: string }>;
+  searchParams: Promise<{ returned?: string; done?: string }>;
 }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const user = await requireUser(`/pay/${id}`);
   const p = await getPaymentForUser(prisma, id, user.id, now());
   if (!p) notFound();
 
-  const int = (v?: string) => (v && /^-?\d{1,3}$/.test(v) ? Number(v) : null);
-  const slot = int(sp.returned);
-  const credit = int(sp.credit);
-  const points = int(sp.points);
+  const slotParam = sp.returned && /^\d{1,2}$/.test(sp.returned) ? Number(sp.returned) : null;
   const b = p.borrow;
   const payable = Math.max(0, p.amount - p.discount);
+  const rewards = p.rewards;
+  const rewardText =
+    rewards && (rewards.credit !== 0 || rewards.points !== 0)
+      ? [
+          rewards.credit !== 0 && `信用分數 ${rewards.credit > 0 ? "+" : ""}${rewards.credit}`,
+          rewards.points > 0 && `點數 +${rewards.points}`,
+        ]
+          .filter(Boolean)
+          .join("、") + (rewards.credit < 0 ? "（逾期歸還）" : "（準時歸還）")
+      : null;
+  const where = b ? `${shortLabel(b.court)} 第 ${b.ball.slotNo} 格` : null;
 
   return (
     <div className="mx-auto grid max-w-md gap-5">
-      {slot != null && p.status !== "PAID" && (
+      {/* 剛還球、尚未付款：提醒把球放進去（付款失敗後不再顯示，避免過時） */}
+      {slotParam != null && p.status === "PENDING" && (
         <div
           role="status"
           className="grid gap-1 rounded-xl bg-sky-50 px-4 py-3 text-sky-900 ring-1 ring-sky-700/20"
         >
           <p className="flex items-center gap-2 text-[15px] font-medium">
-            <PackageOpen className="size-5" aria-hidden />第 {slot} 格已開啟，請放入球並關上格門。
+            <PackageOpen className="size-5" aria-hidden />第 {slotParam}{" "}
+            格已開啟，請放入球並關上格門。
           </p>
-          {(credit || points) && (
-            <p className="pl-7 text-sm">
-              {credit ? `信用分數 ${credit > 0 ? "+" : ""}${credit}` : ""}
-              {credit && points ? "、" : ""}
-              {points ? `點數 +${points}` : ""}
-              {credit != null && credit < 0 ? "（逾期歸還）" : "（準時歸還）"}
-            </p>
-          )}
+          {rewardText && <p className="pl-7 text-sm">{rewardText}</p>}
         </div>
       )}
 
@@ -64,7 +68,7 @@ export default async function PayPage({
             </div>
             <div>
               <h1 className="text-2xl font-semibold tracking-tight">
-                {sp.done ? "付款完成" : "這筆已付款"}
+                {b?.returnedAt ? "球還好了，付款完成" : sp.done ? "付款完成" : "這筆已付款"}
               </h1>
               <p className="text-muted-foreground text-sm">
                 {p.paidAt && formatDateTime(p.paidAt)} · {formatNT(payable)}
@@ -72,6 +76,12 @@ export default async function PayPage({
               </p>
             </div>
           </div>
+          {(where || rewardText) && (
+            <ul className="grid gap-1.5 rounded-xl border px-4 py-3 text-[15px]">
+              {where && <li>已放回 {where}，記得關上格門</li>}
+              {rewardText && <li>{rewardText}</li>}
+            </ul>
+          )}
           {sp.done && <p className="text-[15px]">謝謝！下次打球再見。</p>}
           <Link href="/" className={buttonVariants({ size: "lg", className: "w-full" })}>
             回地圖

@@ -39,7 +39,7 @@ export async function getProfile(db: Db, userId: string, at: Date) {
         isOverdue: true,
         fee: true,
         court: { select: { code: true, name: true } },
-        ball: { select: { code: true } },
+        ball: { select: { slotNo: true } },
       },
     }),
     db.payment.findMany({

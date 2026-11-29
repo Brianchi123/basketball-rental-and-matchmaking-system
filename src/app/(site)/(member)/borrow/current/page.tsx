@@ -4,7 +4,7 @@ import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth";
 import { now } from "@/lib/clock";
-import { shortLabel } from "@/lib/court-pins";
+import { ballLabel, shortLabel } from "@/lib/court-pins";
 import { prisma } from "@/lib/prisma";
 import { getCurrentBorrowView, getRecentProblemCancel } from "@/server/services/borrow";
 import { BorrowLive, ReborrowForm } from "./borrow-live";
@@ -69,7 +69,7 @@ export default async function CurrentBorrowPage({
           className={buttonVariants({ variant: "outline", size: "lg", className: "w-full" })}
         >
           <QrCode aria-hidden />
-          輸入置物櫃代碼
+          輸入代碼
         </Link>
       </div>
     );
@@ -87,7 +87,7 @@ export default async function CurrentBorrowPage({
       <div>
         <p className="text-muted-foreground text-sm">{borrow.court.name}</p>
         <h1 className="text-2xl font-semibold tracking-tight">
-          借用中 · <span className="tabular">{borrow.ball.code}</span>
+          借用中 · {ballLabel(borrow.court, borrow.ball.slotNo)}
         </h1>
         <p className="text-muted-foreground mt-1 text-[15px]">
           打完請還回 {label} 置物櫃，掃螢幕上的 QR Code 就能還球。

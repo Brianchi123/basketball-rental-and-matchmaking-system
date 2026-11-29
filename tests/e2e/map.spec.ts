@@ -56,7 +56,7 @@ test.describe("地圖與球場資訊（Phase 3）", () => {
     await expect(a3).toBeVisible();
     await expect(page).toHaveURL(/court=C03/);
     await expect(a3.getByText("用手機相機掃螢幕上的 QR Code 借球")).toBeVisible();
-    await expect(a3.getByRole("link", { name: /輸入 6 碼代碼/ })).toHaveAttribute("href", "/scan");
+    await expect(a3.getByRole("link", { name: /輸入代碼/ })).toHaveAttribute("href", "/scan");
 
     await a3.getByRole("button", { name: "關閉" }).click();
     await expect(a3).toBeHidden();

@@ -45,3 +45,10 @@ export function formatNT(amount: number): string {
 }
 
 export const TIMEZONE = APP.TIMEZONE;
+
+/** 與參考時間同一天（台北）只顯示時間，否則加上日期：「14:30」或「12/2（三）00:16」。 */
+export function formatTimeFrom(d: Date, ref: Date): string {
+  const a = taipeiParts(d);
+  const b = taipeiParts(ref);
+  return a.y === b.y && a.m === b.m && a.d === b.d ? formatTime(d) : formatDateTime(d);
+}

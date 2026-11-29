@@ -1,15 +1,24 @@
-import { CircleAlert, Clock, KeyRound, MapPin, QrCode, ShieldCheck } from "lucide-react";
+import {
+  CircleAlert,
+  CircleCheck,
+  Clock,
+  KeyRound,
+  MapPin,
+  QrCode,
+  ShieldCheck,
+} from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
-import { BORROW } from "@/config/rules";
+import { BORROW, CREDIT, POINTS } from "@/config/rules";
 import { requireUser } from "@/lib/auth";
 import { now } from "@/lib/clock";
-import { shortLabel } from "@/lib/court-pins";
-import { formatNT, formatTime } from "@/lib/format";
+import { ballLabel, shortLabel } from "@/lib/court-pins";
+import { formatNT, formatTime, formatTimeFrom } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { decideScanAction } from "@/server/services/borrow";
 import { inspectToken } from "@/server/services/kiosk";
+import { listUnpaidPayments } from "@/server/services/payment";
 import { billingUnits, dueAtFor, overdueMinutes, rentalFee } from "@/server/services/pricing";
 import { ConfirmBorrowForm, ConfirmReturnForm } from "./scan-forms";
 
@@ -26,11 +35,33 @@ export default async function ScanPage({ params }: { params: Promise<{ token: st
   const t = await inspectToken(prisma, token, at);
 
   if (!t.ok) {
+    // 自己剛用過（例如網路不穩按了兩次）：動作其實已完成，引導到結果頁
+    if (t.problem === "USED" && "usedByUserId" in t && t.usedByUserId === user.id) {
+      return (
+        <Shell icon={<QrCode className="size-6" aria-hidden />} title="這個 QR Code 你剛剛用過了">
+          <p className="text-muted-foreground text-[15px]">
+            借還球已經完成，置物櫃螢幕會顯示哪一格打開。可以到這裡確認結果：
+          </p>
+          <Link
+            href="/borrow/current"
+            className={buttonVariants({ size: "lg", className: "w-full" })}
+          >
+            查看借用中的球
+          </Link>
+          <Link
+            href="/me"
+            className={buttonVariants({ variant: "outline", size: "lg", className: "w-full" })}
+          >
+            查看借用紀錄與付款
+          </Link>
+        </Shell>
+      );
+    }
     return (
       <Shell icon={<QrCode className="size-6" aria-hidden />} title="QR Code 已失效，請重新掃描">
         <p className="text-muted-foreground text-[15px]">
           {t.problem === "USED"
-            ? "這個 QR Code 已經被使用過了。"
+            ? "這個 QR Code 已經被使用過了，請掃置物櫃螢幕上最新的那一個。"
             : t.problem === "EXPIRED"
               ? "QR Code 每 30 秒更新、60 秒內有效，請掃置物櫃螢幕上最新的那一個。"
               : "找不到這個 QR Code。"}
@@ -40,7 +71,7 @@ export default async function ScanPage({ params }: { params: Promise<{ token: st
           className={buttonVariants({ variant: "outline", size: "lg", className: "w-full" })}
         >
           <KeyRound aria-hidden />
-          改用 6 碼代碼
+          輸入代碼
         </Link>
       </Shell>
     );
@@ -80,7 +111,7 @@ export default async function ScanPage({ params }: { params: Promise<{ token: st
       <Shell title={`在 ${label} 還球`} subtitle={court.name}>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border px-4 py-3 text-[15px]">
           <dt className="text-muted-foreground">球</dt>
-          <dd className="text-right font-medium">{b.ball.code}</dd>
+          <dd className="text-right font-medium">{ballLabel(b.court, b.ball.slotNo)}</dd>
           <dt className="text-muted-foreground">借用時間</dt>
           <dd className="tabular text-right">
             {formatTime(b.borrowedAt)} 起，
@@ -95,10 +126,18 @@ export default async function ScanPage({ params }: { params: Promise<{ token: st
             </span>
           </dd>
         </dl>
-        {lateMin > 0 && (
+        <p className="text-muted-foreground -mt-2 text-sm">
+          每 {BORROW.BILLING_UNIT_MIN} 分鐘一個單位，未滿也以一個單位計。
+        </p>
+        {lateMin > 0 ? (
           <p className="text-destructive flex gap-2 text-sm">
             <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
             已逾期 {lateMin} 分鐘，還球後會扣信用分數。
+          </p>
+        ) : (
+          <p className="flex gap-2 text-sm text-emerald-800">
+            <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
+            準時歸還且球況正常：信用分數 +{CREDIT.ON_TIME_RETURN}、點數 +{POINTS.ON_TIME_RETURN}
           </p>
         )}
         <ConfirmReturnForm token={token} />
@@ -110,9 +149,13 @@ export default async function ScanPage({ params }: { params: Promise<{ token: st
   const claiming = decision.kind === "CLAIM";
   const check = decision.eligibility;
   if (!check.ok) {
+    const debts = check.error === "HAS_DEBT" ? await listUnpaidPayments(prisma, user.id) : [];
     const fix =
       check.error === "HAS_DEBT" ? (
-        <Link href="/me" className={buttonVariants({ size: "lg", className: "w-full" })}>
+        <Link
+          href={debts.length === 1 ? `/pay/${debts[0].id}` : "/me"}
+          className={buttonVariants({ size: "lg", className: "w-full" })}
+        >
           去付款
         </Link>
       ) : check.error === "NO_BALL" ? (
@@ -154,20 +197,18 @@ export default async function ScanPage({ params }: { params: Promise<{ token: st
       )}
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border px-4 py-3 text-[15px]">
         <dt className="text-muted-foreground">費率</dt>
-        <dd className="text-right">
-          <span className="font-semibold">
-            每 {BORROW.BILLING_UNIT_MIN} 分鐘 {formatNT(decision.rate)}
-          </span>
-          <span className="text-muted-foreground block text-sm">
-            {decision.rate === BORROW.RATE_NCCU
-              ? `政大會員半價（一般 ${formatNT(BORROW.RATE_GENERAL)}）`
-              : `政大會員 ${formatNT(BORROW.RATE_NCCU)}`}
-          </span>
+        <dd className="text-right font-semibold">
+          每 {BORROW.BILLING_UNIT_MIN} 分鐘 {formatNT(decision.rate)}
+        </dd>
+        <dd className="text-muted-foreground col-span-2 -mt-1 text-right text-sm">
+          {decision.rate === BORROW.RATE_NCCU
+            ? `政大會員半價（一般 ${formatNT(BORROW.RATE_GENERAL)}）`
+            : `政大會員只要 ${formatNT(BORROW.RATE_NCCU)}`}
         </dd>
         <dt className="text-muted-foreground">借用上限</dt>
         <dd className="text-right">{BORROW.MAX_BORROW_MIN / 60} 小時</dd>
         <dt className="text-muted-foreground">預計到期</dt>
-        <dd className="tabular text-right font-semibold">{formatTime(dueAt)}</dd>
+        <dd className="tabular text-right font-semibold">{formatTimeFrom(dueAt, at)}</dd>
         <dt className="text-muted-foreground">歸還地點</dt>
         <dd className="text-right">{label} 這個置物櫃</dd>
       </dl>
