@@ -174,7 +174,6 @@ export async function getCourtDetail(db: Db, code: string, at: Date) {
       startAt: { gte: liveSince },
     },
     orderBy: { startAt: "asc" },
-    take: 20,
     select: {
       id: true,
       startAt: true,
@@ -191,8 +190,9 @@ export async function getCourtDetail(db: Db, code: string, at: Date) {
     ...summary,
     address: court.address,
     groups: groups
-      // 已結束（超過預計時長）的不列
+      // 已結束（超過預計時長）的不列；先過濾再取前 20，避免剛結束的團佔掉名額
       .filter((g) => g.startAt.getTime() + g.durationMin * MIN_MS > at.getTime())
+      .slice(0, 20)
       .map(({ _count, ...g }) => ({
         ...g,
         joinedCount: _count.members,

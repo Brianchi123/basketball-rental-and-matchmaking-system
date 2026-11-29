@@ -50,26 +50,19 @@ export async function requestNccuVerification(
   });
   if (taken) return fail("EMAIL_TAKEN", "這個政大信箱已經綁定其他帳號", "email");
 
-  // 冷卻時間內不重寄，避免一直換新驗證碼來猜
-  const last = await db.emailVerification.findFirst({
-    where: { userId: input.userId },
-    orderBy: { createdAt: "desc" },
-    select: { createdAt: true },
-  });
-  const cooldownMs = ACCOUNT.VERIFY_CODE_RESEND_COOLDOWN_SEC * 1000;
-  if (last && input.at.getTime() - last.createdAt.getTime() < cooldownMs) {
-    const wait = Math.ceil((cooldownMs - (input.at.getTime() - last.createdAt.getTime())) / 1000);
-    return fail("TOO_SOON", `剛寄過了，${wait} 秒後才能再寄`);
-  }
-
   const code = generateCode();
   const expiresAt = new Date(input.at.getTime() + ACCOUNT.VERIFY_CODE_VALID_MIN * MIN_MS);
+  const cooldownMs = ACCOUNT.VERIFY_CODE_RESEND_COOLDOWN_SEC * 1000;
 
-  const verificationId = await db.$transaction(async (tx) => {
-    // 重新申請時，舊的（未使用）驗證碼一律作廢，確保同一時間只有一組有效
-    await tx.emailVerification.deleteMany({
-      where: { userId: input.userId, consumedAt: null },
+  // 冷卻檢查與建立放在同一個 transaction：同時送出兩次也只會寄一封
+  const created = await db.$transaction(async (tx) => {
+    const last = await tx.emailVerification.findFirst({
+      where: { userId: input.userId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { createdAt: true },
     });
+    const elapsed = last ? input.at.getTime() - last.createdAt.getTime() : Infinity;
+    if (elapsed < cooldownMs) return { waitSec: Math.ceil((cooldownMs - elapsed) / 1000) };
     const v = await tx.emailVerification.create({
       data: { userId: input.userId, email, codeHash: "", expiresAt, createdAt: input.at },
     });
@@ -77,8 +70,9 @@ export async function requestNccuVerification(
       where: { id: v.id },
       data: { codeHash: hashCode(v.id, code) },
     });
-    return v.id;
+    return { id: v.id };
   });
+  if ("waitSec" in created) return fail("TOO_SOON", `剛寄過了，${created.waitSec} 秒後才能再寄`);
 
   try {
     await input.mailer.send({
@@ -92,11 +86,16 @@ export async function requestNccuVerification(
       ].join("\n"),
     });
   } catch (e) {
-    // 信沒寄出去：撤回這組驗證碼，免得頁面顯示「已寄出」
-    await db.emailVerification.deleteMany({ where: { id: verificationId } });
+    // 信沒寄出去：只撤回這組新驗證碼，之前收到的舊驗證碼仍然有效
+    await db.emailVerification.deleteMany({ where: { id: created.id } });
     console.error("[email] 驗證信寄送失敗：", e instanceof Error ? e.message : e);
     return fail("MAIL_FAILED", "驗證信寄不出去，請稍後再試");
   }
+
+  // 新驗證碼寄出後，舊的（未使用）一律作廢，確保同一時間只有一組有效
+  await db.emailVerification.deleteMany({
+    where: { userId: input.userId, consumedAt: null, id: { not: created.id } },
+  });
   if (isDevToolsEnabled()) console.info(`[dev] 政大驗證碼 ${email}：${code}`);
 
   return { ok: true, email, expiresAt };
@@ -120,7 +119,7 @@ export async function verifyNccuCode(
 
       const v = await tx.emailVerification.findFirst({
         where: { userId: input.userId, consumedAt: null },
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       });
       if (!v) return fail("NO_PENDING", "請先輸入政大信箱，申請驗證碼");
       if (v.expiresAt.getTime() <= input.at.getTime()) {

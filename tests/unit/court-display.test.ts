@@ -107,3 +107,10 @@ describe("附近推薦（FR-2.5）", () => {
     expect(recommendNearby([courts[0], courts[1]], "X")).toEqual([]);
   });
 });
+
+describe("距離格式邊界", () => {
+  it("996 m 顯示為 1.0 km 而非 1000 m", () => {
+    expect(formatDistance(994)).toBe("990 m");
+    expect(formatDistance(996)).toBe("1.0 km");
+  });
+});

@@ -192,4 +192,25 @@ describe("政大驗證（FR-1.3、T-A1）", () => {
     const later = new Date(AT.getTime() + ACCOUNT.VERIFY_CODE_RESEND_COOLDOWN_SEC * 1000);
     expect((await request(NCCU, later)).ok).toBe(true);
   });
+
+  it("重寄失敗時，之前收到的驗證碼仍可使用", async () => {
+    await request();
+    const oldCode = codeFrom(mailer);
+    const later = new Date(AT.getTime() + ACCOUNT.VERIFY_CODE_RESEND_COOLDOWN_SEC * 1000);
+    const broken = { send: async () => Promise.reject(new Error("SMTP down")) };
+    const r = await requestNccuVerification(prisma, {
+      userId,
+      email: NCCU,
+      at: later,
+      mailer: broken,
+    });
+    expect(r).toMatchObject({ ok: false, error: "MAIL_FAILED" });
+    expect((await verifyNccuCode(prisma, { userId, code: oldCode, at: later })).ok).toBe(true);
+  });
+
+  it("同時送出兩次申請只寄一封", async () => {
+    const results = await Promise.all([request(), request()]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(mailer.sent).toHaveLength(1);
+  });
 });

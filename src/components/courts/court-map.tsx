@@ -11,7 +11,7 @@ import {
   useMap,
   useMapEvents,
 } from "react-leaflet";
-import { CROWD_LEVEL_LABELS } from "@/config/rules";
+import { CROWD_LEVEL_LABELS, MAP } from "@/config/rules";
 import { fanOffsets, shortLabel } from "@/lib/court-pins";
 import type { CourtSummary } from "@/server/services/court";
 
@@ -59,7 +59,12 @@ function FlyToSelected({ court }: { court: CourtSummary | undefined }) {
   const map = useMap();
   const last = useRef<string | null>(null);
   useEffect(() => {
-    if (!court || last.current === court.code) return;
+    // 抽屜關閉時清掉紀錄，之後再點同一個球場仍會飛過去
+    if (!court) {
+      last.current = null;
+      return;
+    }
+    if (last.current === court.code) return;
     last.current = court.code;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const zoom = Math.max(map.getZoom(), 16);
@@ -89,7 +94,10 @@ export default function CourtMap({
 }) {
   // MapContainer 的 props 只在第一次生效：用第一次的球場位置算範圍
   const bounds = useMemo(
-    () => L.latLngBounds(courts.map((c) => [c.lat, c.lng] as [number, number])),
+    () =>
+      courts.length > 0
+        ? L.latLngBounds(courts.map((c) => [c.lat, c.lng] as [number, number]))
+        : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
@@ -103,8 +111,10 @@ export default function CourtMap({
 
   return (
     <MapContainer
-      bounds={bounds}
-      boundsOptions={{ padding: [56, 56] }}
+      // 沒有球場資料（尚未 seed）時退回預設中心，避免 Leaflet 拋出 invalid bounds
+      {...(bounds
+        ? { bounds, boundsOptions: { padding: [56, 56] as [number, number] } }
+        : { center: [MAP.CENTER.lat, MAP.CENTER.lng] as [number, number], zoom: 15 })}
       zoomSnap={0.5}
       maxZoom={19}
       minZoom={13}

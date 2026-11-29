@@ -18,5 +18,7 @@ export function distanceMeters(a: LatLng, b: LatLng): number {
 
 /** 350 m／1.2 km */
 export function formatDistance(meters: number): string {
-  return meters < 1000 ? `${Math.round(meters / 10) * 10} m` : `${(meters / 1000).toFixed(1)} km`;
+  // 先四捨五入到 10 m 再判斷單位，避免 996 m 顯示成「1000 m」
+  const rounded = Math.round(meters / 10) * 10;
+  return rounded < 1000 ? `${rounded} m` : `${(meters / 1000).toFixed(1)} km`;
 }
