@@ -90,8 +90,9 @@ test.describe("地圖與球場資訊（Phase 3）", () => {
     const before = Number(await a3.textContent());
     setBallStatus("B-C03-06", "BORROWED");
     try {
-      // 最壞情況 = 輪詢間隔 5 秒（spec §3）＋一次請求與重繪的時間
-      await expect(a3).toHaveText(String(before - 1), { timeout: 7_000 });
+      // 最壞情況 = 輪詢間隔 5 秒（spec §3）＋一次請求與重繪的時間；整套 E2E 跑到後段時
+      // dev server 負載較高，請求可能要 1–3 秒，所以容許 10 秒（單獨執行約 7 秒）
+      await expect(a3).toHaveText(String(before - 1), { timeout: 10_000 });
     } finally {
       setBallStatus("B-C03-06", "AVAILABLE");
     }

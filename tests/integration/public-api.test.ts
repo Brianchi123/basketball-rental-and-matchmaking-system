@@ -14,7 +14,7 @@ describe("公開揪團 API（T-A2）", () => {
   afterAll(() => prisma.$disconnect());
 
   it("回應包含暱稱與政大標記，但不含任何 email", async () => {
-    const res = await GET();
+    const res = await GET(new Request("http://localhost/api/groups"));
     expect(res.status).toBe(200);
     const text = await res.text();
     const body = JSON.parse(text) as {

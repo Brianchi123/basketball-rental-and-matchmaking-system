@@ -1,19 +1,56 @@
-import { GROUP } from "@/config/rules";
+import { GROUP, GROUP_LEVEL_LABELS, GROUP_LEVELS, type GroupLevel } from "@/config/rules";
+import { formatDateTime, taipeiDayRange } from "@/lib/format";
+import { notify } from "@/server/services/notification";
 import { publicUserSelect } from "@/server/public-user";
-import type { Db } from "@/server/types";
+import { type Db, type Result, type Tx, fail } from "@/server/types";
+
+/** 揪團（FR-7）。 */
+
+const MIN_MS = 60_000;
+const HOUR_MS = 60 * MIN_MS;
+const ACTIVE_GROUP = ["RECRUITING", "FULL"];
+const ACTIVE_MEMBER = ["JOINED", "WAITLISTED"];
+
+// ── 查詢 ─────────────────────────────────────────────────────────
+
+/** 從網址參數解析列表篩選（日期 YYYY-MM-DD 以台北時間計）。 */
+export function parseGroupFilter(
+  params: { court?: string | null; level?: string | null; date?: string | null },
+  at: Date,
+): GroupFilter {
+  const level = GROUP_LEVELS.includes(params.level as GroupLevel)
+    ? (params.level as GroupLevel)
+    : undefined;
+  const courtCode = params.court && /^[A-Z]\d{2}$/.test(params.court) ? params.court : undefined;
+  const day = params.date ? (taipeiDayRange(at, params.date) ?? undefined) : undefined;
+  return { courtCode, level, day };
+}
+
+export interface GroupFilter {
+  courtCode?: string;
+  level?: GroupLevel;
+  /** 台北時間某一天 [start, end) */
+  day?: { start: Date; end: Date };
+}
 
 /**
- * 公開揪團列表（訪客可看，FR-7.2 唯讀）。只回傳暱稱與政大標記，不含 email（T-A2）。
- * Phase 6 會加入篩選與加入／退出。
+ * 公開揪團列表（訪客可看，FR-7.2）。只回傳暱稱與政大標記，不含 email（T-A2）。
+ * 進行中（開打後未滿自動結束時間）與未來的團，依開打時間排序。
  */
-export async function listPublicGroups(db: Db, at: Date) {
+export async function listGroups(db: Db, at: Date, filter: GroupFilter = {}) {
+  const liveSince = new Date(at.getTime() - GROUP.AUTO_CLOSE_AFTER_MIN * MIN_MS);
   const groups = await db.group.findMany({
     where: {
-      status: { in: ["RECRUITING", "FULL"] },
-      // 進行中（開打後未滿自動結束時間）與未來的揪團
-      startAt: { gt: new Date(at.getTime() - GROUP.AUTO_CLOSE_AFTER_MIN * 60_000) },
+      status: { in: ACTIVE_GROUP },
+      startAt: {
+        gt: liveSince,
+        ...(filter.day ? { gte: filter.day.start, lt: filter.day.end } : {}),
+      },
+      ...(filter.courtCode ? { court: { code: filter.courtCode } } : {}),
+      ...(filter.level ? { level: filter.level } : {}),
     },
     orderBy: { startAt: "asc" },
+    take: 100,
     select: {
       id: true,
       startAt: true,
@@ -26,16 +63,507 @@ export async function listPublicGroups(db: Db, at: Date) {
       court: { select: { code: true, name: true } },
       organizer: { select: publicUserSelect },
       members: {
-        where: { status: { in: ["JOINED", "WAITLISTED"] } },
+        where: { status: { in: ACTIVE_MEMBER } },
         orderBy: { joinedAt: "asc" },
         select: { status: true, user: { select: publicUserSelect } },
       },
     },
   });
 
-  return groups.map(({ members, ...g }) => {
-    const joined = members.filter((m) => m.status === "JOINED").map((m) => m.user);
-    const waitlist = members.filter((m) => m.status === "WAITLISTED").map((m) => m.user);
-    return { ...g, members: joined, joinedCount: joined.length, waitlistCount: waitlist.length };
+  return groups
+    .filter((g) => g.startAt.getTime() + g.durationMin * MIN_MS > at.getTime())
+    .map(({ members, ...g }) => {
+      const joined = members.filter((m) => m.status === "JOINED").map((m) => m.user);
+      const waitlist = members.filter((m) => m.status === "WAITLISTED").map((m) => m.user);
+      return {
+        ...g,
+        members: joined,
+        joinedCount: joined.length,
+        waitlistCount: waitlist.length,
+        isLive: g.startAt.getTime() <= at.getTime(),
+      };
+    });
+}
+export type GroupListItem = Awaited<ReturnType<typeof listGroups>>[number];
+
+/** 揪團詳情（FR-7.3）：成員、候補順位、檢視者自己的狀態。 */
+export async function getGroupDetail(db: Db, groupId: string, viewerId: string | null, at: Date) {
+  const g = await db.group.findUnique({
+    where: { id: groupId },
+    select: {
+      id: true,
+      startAt: true,
+      durationMin: true,
+      targetPlayers: true,
+      level: true,
+      note: true,
+      wantReserve: true,
+      status: true,
+      organizerId: true,
+      court: { select: { code: true, name: true } },
+      members: {
+        where: { status: { in: ACTIVE_MEMBER } },
+        orderBy: { joinedAt: "asc" },
+        select: { status: true, joinedAt: true, user: { select: publicUserSelect } },
+      },
+      reservations: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { status: true, expiresAt: true, releaseReason: true },
+      },
+    },
   });
+  if (!g) return null;
+  const joined = g.members.filter((m) => m.status === "JOINED").map((m) => m.user);
+  const waitlist = g.members.filter((m) => m.status === "WAITLISTED").map((m) => m.user);
+  const mine = viewerId ? g.members.find((m) => m.user.id === viewerId) : undefined;
+  const t = at.getTime();
+  const start = g.startAt.getTime();
+  return {
+    id: g.id,
+    startAt: g.startAt,
+    durationMin: g.durationMin,
+    targetPlayers: g.targetPlayers,
+    level: g.level as GroupLevel,
+    note: g.note,
+    wantReserve: g.wantReserve,
+    status: g.status,
+    court: g.court,
+    organizer: joined.find((u) => u.id === g.organizerId) ?? null,
+    members: joined,
+    waitlist,
+    reservation: g.reservations[0] ?? null,
+    viewer: {
+      isOrganizer: viewerId === g.organizerId,
+      memberStatus: (mine?.status ?? null) as "JOINED" | "WAITLISTED" | null,
+      waitlistPosition:
+        mine?.status === "WAITLISTED" ? waitlist.findIndex((u) => u.id === viewerId) + 1 : null,
+    },
+    started: start <= t,
+    /** 現在退出會被記為臨時退出 */
+    lateWithdrawNow: start > t && start - t <= GROUP.LATE_WITHDRAW_HOURS * HOUR_MS,
+    canJoin: (g.status === "RECRUITING" || g.status === "FULL") && start > t,
+    waitlistFull: waitlist.length >= GROUP.WAITLIST_MAX,
+  };
+}
+export type GroupDetail = NonNullable<Awaited<ReturnType<typeof getGroupDetail>>>;
+
+// ── 共用 ─────────────────────────────────────────────────────────
+
+function label(g: { court: { name: string }; startAt: Date }) {
+  return `${g.court.name} ${formatDateTime(g.startAt)}`;
+}
+
+/** 使用者在這段時間是否已參加（含候補）其他進行中的揪團（FR-7.5）。 */
+async function findOverlap(
+  tx: Tx,
+  userId: string,
+  startAt: Date,
+  durationMin: number,
+  excludeGroupId?: string,
+) {
+  const end = new Date(startAt.getTime() + durationMin * MIN_MS);
+  const candidates = await tx.groupMember.findMany({
+    where: {
+      userId,
+      status: { in: ACTIVE_MEMBER },
+      group: {
+        status: { in: ACTIVE_GROUP },
+        startAt: { lt: end },
+        ...(excludeGroupId ? { id: { not: excludeGroupId } } : {}),
+      },
+    },
+    select: {
+      group: { select: { startAt: true, durationMin: true, court: { select: { name: true } } } },
+    },
+  });
+  return candidates
+    .map((c) => c.group)
+    .find((g) => g.startAt.getTime() + g.durationMin * MIN_MS > startAt.getTime());
+}
+
+/** 依目前 JOINED 人數更新 RECRUITING／FULL；剛成團時通知全體。 */
+async function syncGroupStatus(tx: Tx, groupId: string, at: Date) {
+  const g = await tx.group.findUniqueOrThrow({
+    where: { id: groupId },
+    select: { status: true, targetPlayers: true, startAt: true, court: { select: { name: true } } },
+  });
+  if (g.status !== "RECRUITING" && g.status !== "FULL") return;
+  const joined = await tx.groupMember.findMany({
+    where: { groupId, status: "JOINED" },
+    select: { userId: true },
+  });
+  const next = joined.length >= g.targetPlayers ? "FULL" : "RECRUITING";
+  if (next === g.status) return;
+  await tx.group.update({ where: { id: groupId }, data: { status: next } });
+  if (next === "FULL") {
+    for (const m of joined) {
+      await notify(tx, {
+        userId: m.userId,
+        type: "GROUP_FULL",
+        title: "揪團成團了！",
+        body: `${label(g)} 人到齊了，準備開打！`,
+        link: `/groups/${groupId}`,
+        at,
+      });
+    }
+  }
+}
+
+/** 有成員離開時：候補第一順位自動遞補並通知（FR-7.6）。回傳遞補者 id。 */
+async function promoteFromWaitlist(tx: Tx, groupId: string, at: Date): Promise<string | null> {
+  const g = await tx.group.findUniqueOrThrow({
+    where: { id: groupId },
+    select: { targetPlayers: true, startAt: true, court: { select: { name: true } } },
+  });
+  const joined = await tx.groupMember.count({ where: { groupId, status: "JOINED" } });
+  if (joined >= g.targetPlayers) return null;
+  const first = await tx.groupMember.findFirst({
+    where: { groupId, status: "WAITLISTED" },
+    orderBy: { joinedAt: "asc" },
+    select: { id: true, userId: true },
+  });
+  if (!first) return null;
+  await tx.groupMember.update({
+    where: { id: first.id },
+    data: { status: "JOINED", joinedAt: at },
+  });
+  await notify(tx, {
+    userId: first.userId,
+    type: "GROUP_PROMOTED",
+    title: "候補成功，你可以上場了",
+    body: `${label(g)} 有人退出，你已從候補遞補為正式成員。`,
+    link: `/groups/${groupId}`,
+    at,
+  });
+  return first.userId;
+}
+
+// ── 發起 ─────────────────────────────────────────────────────────
+
+export interface CreateGroupInput {
+  courtCode: string;
+  startAt: Date;
+  durationMin: number;
+  targetPlayers: number;
+  level: GroupLevel;
+  note: string;
+  wantReserve: boolean;
+}
+
+export type CreateError = "COURT_NOT_FOUND" | "PAST" | "TOO_FAR" | "OVERLAP";
+
+export async function createGroup(
+  db: Db,
+  input: CreateGroupInput & { userId: string; at: Date },
+): Promise<Result<{ groupId: string }, CreateError>> {
+  const t = input.at.getTime();
+  if (input.startAt.getTime() <= t) return fail("PAST", "開始時間要在現在之後", "startAt");
+  if (input.startAt.getTime() > t + GROUP.MAX_DAYS_AHEAD * 24 * HOUR_MS) {
+    return fail("TOO_FAR", `最遠只能揪 ${GROUP.MAX_DAYS_AHEAD} 天後的團`, "startAt");
+  }
+  return db.$transaction(async (tx) => {
+    const court = await tx.court.findUnique({
+      where: { code: input.courtCode },
+      select: { id: true },
+    });
+    if (!court) return fail("COURT_NOT_FOUND", "請選擇球場", "courtCode");
+    const clash = await findOverlap(tx, input.userId, input.startAt, input.durationMin);
+    if (clash) {
+      return fail(
+        "OVERLAP",
+        `這個時段你已經參加了 ${clash.court.name} ${formatDateTime(clash.startAt)} 的團`,
+        "startAt",
+      );
+    }
+    const group = await tx.group.create({
+      data: {
+        organizerId: input.userId,
+        courtId: court.id,
+        startAt: input.startAt,
+        durationMin: input.durationMin,
+        targetPlayers: input.targetPlayers,
+        level: input.level,
+        note: input.note,
+        wantReserve: input.wantReserve,
+        status: "RECRUITING",
+        createdAt: input.at,
+      },
+      select: { id: true },
+    });
+    await tx.groupMember.create({
+      data: { groupId: group.id, userId: input.userId, status: "JOINED", joinedAt: input.at },
+    });
+    return { ok: true as const, groupId: group.id };
+  });
+}
+
+// ── 加入／候補 ───────────────────────────────────────────────────
+
+export type JoinError =
+  "NOT_FOUND" | "CLOSED" | "STARTED" | "ALREADY" | "OVERLAP" | "WAITLIST_FULL";
+
+/** 加入揪團；已滿則加入候補（FR-7.5、7.6）。 */
+export async function joinGroup(
+  db: Db,
+  input: { groupId: string; userId: string; at: Date },
+): Promise<Result<{ status: "JOINED" | "WAITLISTED"; position?: number }, JoinError>> {
+  return db.$transaction(async (tx) => {
+    const g = await tx.group.findUnique({
+      where: { id: input.groupId },
+      select: {
+        id: true,
+        status: true,
+        startAt: true,
+        durationMin: true,
+        targetPlayers: true,
+        organizerId: true,
+        court: { select: { name: true } },
+      },
+    });
+    if (!g) return fail("NOT_FOUND", "找不到這個揪團");
+    if (g.status !== "RECRUITING" && g.status !== "FULL")
+      return fail("CLOSED", "這個揪團已經取消或結束了");
+    if (g.startAt.getTime() <= input.at.getTime()) return fail("STARTED", "已經開打了，不能再加入");
+
+    const existing = await tx.groupMember.findUnique({
+      where: { groupId_userId: { groupId: g.id, userId: input.userId } },
+      select: { id: true, status: true },
+    });
+    if (existing && existing.status !== "LEFT") return fail("ALREADY", "你已經在這個揪團裡了");
+
+    const clash = await findOverlap(tx, input.userId, g.startAt, g.durationMin, g.id);
+    if (clash) {
+      return fail(
+        "OVERLAP",
+        `這個時段你已經參加了 ${clash.court.name} ${formatDateTime(clash.startAt)} 的團`,
+      );
+    }
+
+    const joined = await tx.groupMember.count({ where: { groupId: g.id, status: "JOINED" } });
+    let status: "JOINED" | "WAITLISTED" = "JOINED";
+    if (joined >= g.targetPlayers) {
+      const waiting = await tx.groupMember.count({
+        where: { groupId: g.id, status: "WAITLISTED" },
+      });
+      if (waiting >= GROUP.WAITLIST_MAX)
+        return fail("WAITLIST_FULL", `候補已滿（最多 ${GROUP.WAITLIST_MAX} 人）`);
+      status = "WAITLISTED";
+    }
+
+    // 退出後再加入沿用同一筆（每人每團一筆）
+    if (existing) {
+      await tx.groupMember.update({
+        where: { id: existing.id },
+        data: { status, joinedAt: input.at, leftAt: null, isLateWithdraw: false },
+      });
+    } else {
+      await tx.groupMember.create({
+        data: { groupId: g.id, userId: input.userId, status, joinedAt: input.at },
+      });
+    }
+
+    if (status === "JOINED") {
+      const me = await tx.user.findUniqueOrThrow({
+        where: { id: input.userId },
+        select: { nickname: true },
+      });
+      if (g.organizerId !== input.userId) {
+        await notify(tx, {
+          userId: g.organizerId,
+          type: "GROUP_MEMBER_JOINED",
+          title: "有人加入你的揪團",
+          body: `${me.nickname} 加入了 ${label(g)}（${joined + 1}/${g.targetPlayers}）`,
+          link: `/groups/${g.id}`,
+          at: input.at,
+        });
+      }
+      await syncGroupStatus(tx, g.id, input.at);
+      return { ok: true as const, status };
+    }
+    const position = await tx.groupMember.count({ where: { groupId: g.id, status: "WAITLISTED" } });
+    return { ok: true as const, status, position };
+  });
+}
+
+// ── 退出 ─────────────────────────────────────────────────────────
+
+export type LeaveError = "NOT_FOUND" | "NOT_MEMBER" | "STARTED";
+
+/**
+ * 退出揪團或退出候補（FR-7.5–7.7）：
+ * - 開打前 2 小時內退出（正式成員）→ 臨時退出次數 +1（不扣信用分）
+ * - 正式成員退出 → 候補第一順位遞補
+ * - 發起人退出 → 最早加入的成員接任；沒有其他成員 → 取消
+ */
+export async function leaveGroup(
+  db: Db,
+  input: { groupId: string; userId: string; at: Date },
+): Promise<
+  Result<
+    {
+      lateWithdraw: boolean;
+      promotedUserId: string | null;
+      newOrganizerId: string | null;
+      cancelled: boolean;
+    },
+    LeaveError
+  >
+> {
+  return db.$transaction(async (tx) => {
+    const g = await tx.group.findUnique({
+      where: { id: input.groupId },
+      select: {
+        id: true,
+        status: true,
+        startAt: true,
+        targetPlayers: true,
+        organizerId: true,
+        court: { select: { name: true } },
+      },
+    });
+    if (!g) return fail("NOT_FOUND", "找不到這個揪團");
+    const member = await tx.groupMember.findUnique({
+      where: { groupId_userId: { groupId: g.id, userId: input.userId } },
+      select: { id: true, status: true },
+    });
+    if (!member || member.status === "LEFT" || (g.status !== "RECRUITING" && g.status !== "FULL")) {
+      return fail("NOT_MEMBER", "你不在這個揪團裡");
+    }
+    const t = input.at.getTime();
+    const start = g.startAt.getTime();
+    const wasJoined = member.status === "JOINED";
+    // 候補者可隨時退出；正式成員只能在開打前退出
+    if (wasJoined && start <= t) return fail("STARTED", "已經開打了，不能退出");
+
+    const lateWithdraw = wasJoined && start - t <= GROUP.LATE_WITHDRAW_HOURS * HOUR_MS;
+    await tx.groupMember.update({
+      where: { id: member.id },
+      data: { status: "LEFT", leftAt: input.at, isLateWithdraw: lateWithdraw },
+    });
+    if (lateWithdraw) {
+      await tx.user.update({
+        where: { id: input.userId },
+        data: { lateWithdrawCount: { increment: 1 } },
+      });
+    }
+    if (!wasJoined) {
+      return {
+        ok: true as const,
+        lateWithdraw: false,
+        promotedUserId: null,
+        newOrganizerId: null,
+        cancelled: false,
+      };
+    }
+
+    const promotedUserId = await promoteFromWaitlist(tx, g.id, input.at);
+    let newOrganizerId: string | null = null;
+    let cancelled = false;
+
+    if (g.organizerId === input.userId) {
+      const next = await tx.groupMember.findFirst({
+        where: { groupId: g.id, status: "JOINED" },
+        orderBy: { joinedAt: "asc" },
+        select: { userId: true },
+      });
+      if (next) {
+        newOrganizerId = next.userId;
+        await tx.group.update({ where: { id: g.id }, data: { organizerId: next.userId } });
+        await notify(tx, {
+          userId: next.userId,
+          type: "GROUP_ORGANIZER_CHANGED",
+          title: "你成為揪團的發起人",
+          body: `原發起人退出了 ${label(g)}，由你接任發起人。`,
+          link: `/groups/${g.id}`,
+          at: input.at,
+        });
+      } else {
+        cancelled = true;
+        await cancelInTx(tx, g.id, input.at, "發起人退出且沒有其他成員");
+      }
+    } else {
+      const me = await tx.user.findUniqueOrThrow({
+        where: { id: input.userId },
+        select: { nickname: true },
+      });
+      await notify(tx, {
+        userId: g.organizerId,
+        type: "GROUP_MEMBER_LEFT",
+        title: "有人退出你的揪團",
+        body: `${me.nickname} 退出了 ${label(g)}${promotedUserId ? "，已由候補遞補" : ""}。`,
+        link: `/groups/${g.id}`,
+        at: input.at,
+      });
+    }
+    if (!cancelled) await syncGroupStatus(tx, g.id, input.at);
+    // Phase 7：人數掉到不足時釋出保留球
+    return { ok: true as const, lateWithdraw, promotedUserId, newOrganizerId, cancelled };
+  });
+}
+
+// ── 發起人：取消、編輯備註 ───────────────────────────────────────
+
+async function cancelInTx(tx: Tx, groupId: string, at: Date, reason: string) {
+  const g = await tx.group.findUniqueOrThrow({
+    where: { id: groupId },
+    select: { organizerId: true, startAt: true, court: { select: { name: true } } },
+  });
+  await tx.group.update({ where: { id: groupId }, data: { status: "CANCELLED", cancelledAt: at } });
+  const members = await tx.groupMember.findMany({
+    where: { groupId, status: { in: ACTIVE_MEMBER } },
+    select: { userId: true },
+  });
+  for (const m of members) {
+    if (m.userId === g.organizerId) continue;
+    await notify(tx, {
+      userId: m.userId,
+      type: "GROUP_CANCELLED",
+      title: "揪團取消了",
+      body: `${label(g)} 已取消（${reason}）。`,
+      link: `/groups/${groupId}`,
+      at,
+    });
+  }
+  // Phase 7：取消時釋出保留球
+}
+
+export type OrganizerError = "NOT_FOUND" | "NOT_ORGANIZER" | "CLOSED";
+
+export async function cancelGroup(
+  db: Db,
+  input: { groupId: string; userId: string; at: Date },
+): Promise<Result<object, OrganizerError>> {
+  return db.$transaction(async (tx) => {
+    const g = await tx.group.findUnique({
+      where: { id: input.groupId },
+      select: { organizerId: true, status: true },
+    });
+    if (!g) return fail("NOT_FOUND", "找不到這個揪團");
+    if (g.organizerId !== input.userId) return fail("NOT_ORGANIZER", "只有發起人可以取消揪團");
+    if (g.status !== "RECRUITING" && g.status !== "FULL")
+      return fail("CLOSED", "這個揪團已經取消或結束了");
+    await cancelInTx(tx, input.groupId, input.at, "發起人取消");
+    return { ok: true as const };
+  });
+}
+
+export async function updateGroupNote(
+  db: Db,
+  input: { groupId: string; userId: string; note: string },
+): Promise<Result<object, OrganizerError>> {
+  const g = await db.group.findUnique({
+    where: { id: input.groupId },
+    select: { organizerId: true, status: true },
+  });
+  if (!g) return fail("NOT_FOUND", "找不到這個揪團");
+  if (g.organizerId !== input.userId) return fail("NOT_ORGANIZER", "只有發起人可以編輯備註");
+  if (g.status !== "RECRUITING" && g.status !== "FULL")
+    return fail("CLOSED", "這個揪團已經取消或結束了");
+  await db.group.update({ where: { id: input.groupId }, data: { note: input.note } });
+  return { ok: true as const };
+}
+
+export function levelLabel(level: string) {
+  return GROUP_LEVEL_LABELS[level as GroupLevel] ?? level;
 }

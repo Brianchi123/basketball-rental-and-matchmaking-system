@@ -13,6 +13,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: "list",
+  // E2E 跑在 dev server 上，第一次進入某頁會即時編譯，預設 5 秒偶爾不夠
+  expect: { timeout: 10_000 },
   use: {
     baseURL,
     locale: "zh-TW",

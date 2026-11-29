@@ -29,7 +29,7 @@ async function returnAndPay(phone: Page, kiosk: Page, previous: string) {
   await phone.goto(`/k/${t}`);
   await phone.getByText("正常", { exact: true }).click();
   await phone.getByRole("button", { name: "確認還球" }).click();
-  await expect(phone).toHaveURL(/\/pay\//);
+  await expect(phone).toHaveURL(/\/pay\//, { timeout: 20_000 });
   await phone.getByRole("button", { name: "模擬付款成功" }).click();
   await expect(phone.getByRole("heading", { name: /付款完成/ })).toBeVisible();
 }

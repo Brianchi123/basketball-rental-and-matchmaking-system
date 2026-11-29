@@ -74,3 +74,19 @@ export function taipeiDateKey(d: Date): string {
   const p = taipeiParts(d);
   return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
 }
+
+/** <input type="datetime-local"> 的值（台北時間）："2026-12-01T19:30" */
+export function toTaipeiLocalInput(d: Date): string {
+  const p = taipeiParts(d);
+  return `${taipeiDateKey(d)}T${p.hh}:${p.mm}`;
+}
+
+/** 解析 datetime-local 的值為台北時間；格式錯誤回傳 null。 */
+export function parseTaipeiLocal(value: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value.trim());
+  if (!m) return null;
+  const [y, mo, d, h, mi] = m.slice(1).map(Number);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return null;
+  const t = Date.UTC(y, mo - 1, d, h, mi) - TAIPEI_OFFSET_MS;
+  return Number.isNaN(t) ? null : new Date(t);
+}

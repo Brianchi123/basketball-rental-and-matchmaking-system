@@ -1,0 +1,123 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { type FormState, formValues, zodFieldErrors } from "@/lib/action-state";
+import { getCurrentUser } from "@/lib/auth";
+import { now } from "@/lib/clock";
+import { ensureClockSynced } from "@/lib/clock-sync";
+import { prisma } from "@/lib/prisma";
+import { createGroupSchema, noteSchema } from "@/lib/validation/group";
+import {
+  cancelGroup,
+  createGroup,
+  joinGroup,
+  leaveGroup,
+  updateGroupNote,
+} from "@/server/services/group";
+
+const NOT_LOGGED_IN: FormState = { status: "error", message: "請先登入" };
+const idSchema = z.string().min(1).max(64);
+
+function refresh(groupId?: string) {
+  revalidatePath("/groups");
+  if (groupId) revalidatePath(`/groups/${groupId}`);
+  revalidatePath("/", "layout");
+}
+
+export async function createGroupAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await getCurrentUser();
+  if (!user) return NOT_LOGGED_IN;
+  const values = formValues(formData, [
+    "courtCode",
+    "startAt",
+    "durationMin",
+    "targetPlayers",
+    "level",
+    "note",
+  ]);
+  values.wantReserve = formData.get("wantReserve") === "on" ? "on" : "";
+  const parsed = createGroupSchema.safeParse({
+    ...values,
+    wantReserve: values.wantReserve === "on",
+  });
+  if (!parsed.success)
+    return { status: "error", fieldErrors: zodFieldErrors(parsed.error), values };
+
+  await ensureClockSynced();
+  const r = await createGroup(prisma, { ...parsed.data, userId: user.id, at: now() });
+  if (!r.ok) {
+    return r.field
+      ? { status: "error", fieldErrors: { [r.field]: r.message }, values }
+      : { status: "error", message: r.message, values };
+  }
+  refresh();
+  redirect(`/groups/${r.groupId}?created=1`);
+}
+
+export async function joinGroupAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await getCurrentUser();
+  if (!user) return NOT_LOGGED_IN;
+  const id = idSchema.safeParse(formData.get("groupId"));
+  if (!id.success) return { status: "error", message: "找不到這個揪團" };
+  await ensureClockSynced();
+  const r = await joinGroup(prisma, { groupId: id.data, userId: user.id, at: now() });
+  if (!r.ok) return { status: "error", message: r.message };
+  refresh(id.data);
+  return {
+    status: "success",
+    message:
+      r.status === "JOINED"
+        ? "加入成功，到時候球場見！"
+        : `已加入候補（第 ${r.position} 位），有人退出會自動遞補並通知你。`,
+  };
+}
+
+export async function leaveGroupAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await getCurrentUser();
+  if (!user) return NOT_LOGGED_IN;
+  const id = idSchema.safeParse(formData.get("groupId"));
+  if (!id.success) return { status: "error", message: "找不到這個揪團" };
+  await ensureClockSynced();
+  const r = await leaveGroup(prisma, { groupId: id.data, userId: user.id, at: now() });
+  if (!r.ok) return { status: "error", message: r.message };
+  refresh(id.data);
+  return {
+    status: "success",
+    message: r.cancelled
+      ? "你退出後沒有其他成員，揪團已取消。"
+      : r.lateWithdraw
+        ? "已退出（開打前 2 小時內退出，記一次臨時退出，不扣信用分）。"
+        : "已退出。",
+  };
+}
+
+export async function cancelGroupAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await getCurrentUser();
+  if (!user) return NOT_LOGGED_IN;
+  const id = idSchema.safeParse(formData.get("groupId"));
+  if (!id.success) return { status: "error", message: "找不到這個揪團" };
+  await ensureClockSynced();
+  const r = await cancelGroup(prisma, { groupId: id.data, userId: user.id, at: now() });
+  if (!r.ok) return { status: "error", message: r.message };
+  refresh(id.data);
+  return { status: "success", message: "揪團已取消，已通知所有成員與候補。" };
+}
+
+export async function updateNoteAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await getCurrentUser();
+  if (!user) return NOT_LOGGED_IN;
+  const id = idSchema.safeParse(formData.get("groupId"));
+  const parsed = noteSchema.safeParse({ note: formData.get("note") ?? "" });
+  if (!id.success) return { status: "error", message: "找不到這個揪團" };
+  if (!parsed.success) return { status: "error", fieldErrors: zodFieldErrors(parsed.error) };
+  const r = await updateGroupNote(prisma, {
+    groupId: id.data,
+    userId: user.id,
+    note: parsed.data.note,
+  });
+  if (!r.ok) return { status: "error", message: r.message };
+  refresh(id.data);
+  return { status: "success", message: "備註已更新" };
+}
