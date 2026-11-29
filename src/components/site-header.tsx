@@ -1,0 +1,38 @@
+import { Basketball, CircleUserRound } from "lucide-react";
+import Link from "next/link";
+import { buttonVariants } from "@/components/ui/button";
+import { getCurrentUser, isAdmin } from "@/lib/auth";
+
+export async function SiteHeader() {
+  const user = await getCurrentUser();
+  return (
+    <header className="bg-background/95 sticky top-0 z-40 border-b backdrop-blur-sm">
+      <div className="mx-auto flex h-14 max-w-3xl items-center justify-between gap-3 px-4">
+        <Link href="/" className="flex min-h-11 items-center gap-2 font-semibold tracking-tight">
+          <Basketball className="text-primary size-6" aria-hidden />
+          <span>球場籃球</span>
+        </Link>
+        <nav aria-label="帳號" className="flex min-w-0 items-center gap-1">
+          {isAdmin(user) && (
+            <Link href="/admin" className={buttonVariants({ variant: "ghost" })}>
+              後台
+            </Link>
+          )}
+          {user ? (
+            <Link
+              href="/me"
+              className={buttonVariants({ variant: "ghost", className: "max-w-48" })}
+            >
+              <CircleUserRound aria-hidden />
+              <span className="truncate">{user.nickname}</span>
+            </Link>
+          ) : (
+            <Link href="/login" className={buttonVariants({ variant: "default" })}>
+              登入
+            </Link>
+          )}
+        </nav>
+      </div>
+    </header>
+  );
+}

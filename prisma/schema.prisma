@@ -1,0 +1,404 @@
+// 資料模型（spec.md §7）。
+//
+// 慣例：
+// - SQLite 不支援 enum：狀態欄位以 String 搭配 src/lib/enums.ts 的 TypeScript union／zod 驗證。
+// - 時間欄位（createdAt 等）刻意「不」使用 @default(now())：資料庫時間不受時間快轉影響，
+//   一律由程式以 src/lib/clock.ts 的 now() 帶入（欄位必填，TypeScript 會強制）。
+// - 預設值為業務數字者（例如初始信用分數）不寫在 schema，由 service 依 src/config/rules.ts 帶入。
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id                     String    @id @default(cuid())
+  email                  String    @unique
+  passwordHash           String
+  nickname               String    @unique
+  /// MEMBER | ADMIN
+  role                   String    @default("MEMBER")
+  isNccuVerified         Boolean   @default(false)
+  nccuEmail              String?   @unique
+  creditScore            Int
+  points                 Int       @default(0)
+  suspendedAt            DateTime?
+  lateWithdrawCount      Int       @default(0)
+  reservationNoShowCount Int       @default(0)
+  reserveBannedUntil     DateTime?
+  createdAt              DateTime
+
+  sessions               Session[]
+  emailVerifications     EmailVerification[]
+  borrows                Borrow[]
+  payments               Payment[]
+  groupMemberships       GroupMember[]
+  organizedGroups        Group[]             @relation("GroupOrganizer")
+  reservationsCreated    Reservation[]       @relation("ReservationCreator")
+  crowdReports           CrowdReport[]
+  notifications          Notification[]
+  pointTransactions      PointTransaction[]
+  creditEvents           CreditEvent[]       @relation("CreditEventUser")
+  creditEventsActed      CreditEvent[]       @relation("CreditEventActor")
+  coupons                Coupon[]
+  damageReportsFiled     DamageReport[]      @relation("DamageReporter")
+  damageReportsSuspected DamageReport[]      @relation("DamageSuspect")
+  damageReportsResolved  DamageReport[]      @relation("DamageResolver")
+  ballEvents             BallEvent[]
+  kioskTokensUsed        KioskToken[]
+}
+
+model Session {
+  /// HMAC(SESSION_SECRET, cookie token)；DB 不存明文 token
+  id        String   @id
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model EmailVerification {
+  id         String    @id @default(cuid())
+  userId     String
+  email      String
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Court {
+  id          String @id @default(cuid())
+  /// C01…C10
+  code        String @unique
+  name        String
+  lat         Float
+  lng         Float
+  address     String
+  kioskKey    String @unique
+  lockerSlots Int
+
+  balls        Ball[]
+  borrows      Borrow[]
+  groups       Group[]
+  reservations Reservation[]
+  crowdReports CrowdReport[]
+  kioskTokens  KioskToken[]
+}
+
+model Ball {
+  id      String @id @default(cuid())
+  /// B-C01-01…
+  code    String @unique
+  courtId String
+  slotNo  Int
+  /// AVAILABLE | BORROWED | PENDING_INSPECTION | DAMAGED | MAINTENANCE | LOST
+  status  String
+
+  court         Court          @relation(fields: [courtId], references: [id])
+  borrows       Borrow[]
+  events        BallEvent[]
+  damageReports DamageReport[]
+
+  @@unique([courtId, slotNo])
+  @@index([courtId, status])
+}
+
+/// 球狀態變更稽核紀錄
+model BallEvent {
+  id         String   @id @default(cuid())
+  ballId     String
+  fromStatus String?
+  toStatus   String
+  reason     String
+  actorId    String?
+  createdAt  DateTime
+
+  ball  Ball  @relation(fields: [ballId], references: [id], onDelete: Cascade)
+  actor User? @relation(fields: [actorId], references: [id])
+
+  @@index([ballId])
+}
+
+model KioskToken {
+  id           String    @id @default(cuid())
+  courtId      String
+  token        String    @unique
+  shortCode    String
+  expiresAt    DateTime
+  usedAt       DateTime?
+  usedByUserId String?
+  /// BORROW | RETURN | CLAIM_RESERVATION
+  resultAction String?
+  resultSlotNo Int?
+  createdAt    DateTime
+
+  court  Court @relation(fields: [courtId], references: [id], onDelete: Cascade)
+  usedBy User? @relation(fields: [usedByUserId], references: [id])
+
+  @@index([courtId, expiresAt])
+  @@index([shortCode])
+}
+
+model Borrow {
+  id                 String    @id @default(cuid())
+  userId             String
+  ballId             String
+  courtId            String
+  reservationId      String?   @unique
+  borrowedAt         DateTime
+  dueAt              DateTime
+  returnedAt         DateTime?
+  /// ACTIVE | RETURNED | CANCELLED_PROBLEM | LOST
+  status             String
+  isOverdue          Boolean   @default(false)
+  overdueNotifyCount Int       @default(0)
+  dueReminderSentAt  DateTime?
+  /// 借出時套用的每單位費率（NT$）
+  rateApplied        Int
+  /// 結算後的借用費（折抵前，NT$）
+  fee                Int?
+  /// 還球時回報：NORMAL | DAMAGED
+  returnCondition    String?
+
+  user          User           @relation(fields: [userId], references: [id])
+  ball          Ball           @relation(fields: [ballId], references: [id])
+  court         Court          @relation(fields: [courtId], references: [id])
+  reservation   Reservation?   @relation(fields: [reservationId], references: [id])
+  /// spec §7 列為 1:1；實作為 1:N，讓遺失／損壞賠償也能關聯到同一次借用
+  payments      Payment[]
+  damageReports DamageReport[]
+
+  @@index([userId, status])
+  @@index([courtId, status])
+  @@index([status, dueAt])
+}
+
+model Payment {
+  id             String    @id @default(cuid())
+  userId         String
+  borrowId       String?
+  damageReportId String?
+  /// RENTAL | LOST_COMPENSATION | DAMAGE_COMPENSATION
+  type           String
+  /// 原始金額（NT$）
+  amount         Int
+  /// 優惠券折抵（NT$）；應付 = amount − discount，最低 0
+  discount       Int       @default(0)
+  /// 只在付款成功時寫入（失敗不綁券，券可再用於重新付款），所以一張券最多對應一筆付款
+  couponId       String?   @unique
+  /// LINEPAY | EASYCARD
+  method         String?
+  /// PENDING | PAID | FAILED
+  status         String
+  paidAt         DateTime?
+  /// 賠償退還（FR-6.3，模擬）
+  refundedAt     DateTime?
+  createdAt      DateTime
+
+  user         User          @relation(fields: [userId], references: [id])
+  borrow       Borrow?       @relation(fields: [borrowId], references: [id])
+  damageReport DamageReport? @relation(fields: [damageReportId], references: [id])
+  coupon       Coupon?       @relation(fields: [couponId], references: [id])
+
+  @@index([userId, status])
+}
+
+model DamageReport {
+  id            String    @id @default(cuid())
+  ballId        String
+  borrowId      String?
+  reporterId    String?
+  /// RETURN：本次借用者；PRE_BORROW：上一位借用者
+  suspectUserId String?
+  /// PRE_BORROW | RETURN | ADMIN
+  source        String
+  /// LEAK | BROKEN | OTHER（PRE_BORROW 回報時選擇）
+  problemType   String?
+  description   String
+  /// PENDING | RESOLVED
+  status        String
+  /// NORMAL_WEAR | MINOR | SEVERE | NO_ISSUE
+  verdict       String?
+  resolvedById  String?
+  resolvedAt    DateTime?
+  createdAt     DateTime
+
+  ball       Ball      @relation(fields: [ballId], references: [id])
+  borrow     Borrow?   @relation(fields: [borrowId], references: [id])
+  reporter   User?     @relation("DamageReporter", fields: [reporterId], references: [id])
+  suspect    User?     @relation("DamageSuspect", fields: [suspectUserId], references: [id])
+  resolvedBy User?     @relation("DamageResolver", fields: [resolvedById], references: [id])
+  payments   Payment[]
+
+  @@index([status])
+}
+
+model CreditEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  delta     Int
+  /// ON_TIME | OVERDUE | LOST | DAMAGE_MINOR | DAMAGE_SEVERE | ADMIN_ADJUST | AUTO_RESTORE | LOST_RECOVERED
+  reason    String
+  refId     String?
+  note      String
+  actorId   String?
+  createdAt DateTime
+
+  user  User  @relation("CreditEventUser", fields: [userId], references: [id])
+  actor User? @relation("CreditEventActor", fields: [actorId], references: [id])
+
+  @@index([userId, createdAt])
+}
+
+model Group {
+  id                 String    @id @default(cuid())
+  organizerId        String
+  courtId            String
+  startAt            DateTime
+  durationMin        Int
+  targetPlayers      Int
+  /// CASUAL | BEGINNER | INTERMEDIATE | ADVANCED
+  level              String
+  note               String    @default("")
+  wantReserve        Boolean   @default(false)
+  /// RECRUITING | FULL | CANCELLED | ENDED
+  status             String
+  autoReserveTriedAt DateTime?
+  rainNotifiedAt     DateTime?
+  cancelledAt        DateTime?
+  endedAt            DateTime?
+  createdAt          DateTime
+
+  organizer    User          @relation("GroupOrganizer", fields: [organizerId], references: [id])
+  court        Court         @relation(fields: [courtId], references: [id])
+  members      GroupMember[]
+  reservations Reservation[]
+
+  @@index([status, startAt])
+  @@index([courtId, startAt])
+}
+
+/// 每人每團一筆：退出後再加入沿用同一筆（狀態改回 JOINED）。
+/// 臨時退出次數以 User.lateWithdrawCount 累計，不依賴本表的 isLateWithdraw。
+model GroupMember {
+  id             String    @id @default(cuid())
+  groupId        String
+  userId         String
+  /// JOINED | WAITLISTED | LEFT
+  status         String
+  joinedAt       DateTime
+  leftAt         DateTime?
+  isLateWithdraw Boolean   @default(false)
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id])
+
+  @@unique([groupId, userId])
+  @@index([userId, status])
+}
+
+model Reservation {
+  id            String    @id @default(cuid())
+  groupId       String
+  courtId       String
+  createdById   String
+  createdAt     DateTime
+  expiresAt     DateTime
+  /// ACTIVE | FULFILLED | RELEASED | EXPIRED
+  status        String
+  releaseReason String?
+  closedAt      DateTime?
+
+  group     Group   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  court     Court   @relation(fields: [courtId], references: [id])
+  createdBy User    @relation("ReservationCreator", fields: [createdById], references: [id])
+  borrow    Borrow?
+
+  @@index([courtId, status])
+  @@index([groupId, status])
+}
+
+model CrowdReport {
+  id                String   @id @default(cuid())
+  courtId           String
+  userId            String
+  /// EMPTY | NORMAL | CROWDED | FULL
+  level             String
+  pointsAwarded     Int      @default(0)
+  /// RECENT_BORROW | NEARBY；不計點時為 null
+  eligibilityReason String?
+  createdAt         DateTime
+
+  court Court @relation(fields: [courtId], references: [id])
+  user  User  @relation(fields: [userId], references: [id])
+
+  @@index([courtId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model PointTransaction {
+  id        String   @id @default(cuid())
+  userId    String
+  delta     Int
+  /// CROWD_REPORT | ON_TIME_RETURN | NCCU_VERIFIED | REDEEM
+  type      String
+  note      String   @default("")
+  refId     String?
+  createdAt DateTime
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
+}
+
+model Coupon {
+  id               String    @id @default(cuid())
+  userId           String
+  /// DISCOUNT_10 | FREE_30MIN
+  type             String
+  expiresAt        DateTime
+  usedAt           DateTime?
+  expiryNotifiedAt DateTime?
+  createdAt        DateTime
+
+  user    User     @relation(fields: [userId], references: [id])
+  /// 使用此券的付款（Payment.couponId）
+  payment Payment?
+
+  @@index([userId, usedAt])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  body      String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
+}
+
+/// 系統設定（key-value），例如 clockOffsetMs、mock 降雨機率。
+model AppSetting {
+  key   String @id
+  value String
+}
