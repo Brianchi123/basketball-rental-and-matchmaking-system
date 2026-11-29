@@ -2,7 +2,7 @@
 
 系統分析課期末專案 prototype（不正式上線）。規格見 [spec.md](spec.md)。
 
-目前進度：**Phase 2 — 帳號**（Phase 0 初始化、Phase 1 資料模型與種子已完成）
+目前進度：**Phase 3 — 地圖與球場資訊**（Phase 0–2 已完成）
 
 ## 技術
 
