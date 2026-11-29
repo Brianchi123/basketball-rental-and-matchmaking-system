@@ -3,7 +3,12 @@ import { MAP } from "@/config/rules";
 import { fanOffsets, shortLabel } from "@/lib/court-pins";
 import { formatDate, formatDateTime, formatNT, formatTime } from "@/lib/format";
 import { distanceMeters, formatDistance } from "@/lib/geo";
-import { markerColor } from "@/server/services/court";
+import {
+  type CourtSummary,
+  markerColor,
+  needsRecommendation,
+  recommendNearby,
+} from "@/server/services/court";
 
 describe("標記顏色（FR-2.1）", () => {
   it("≥3 綠、1–2 黃、0 紅", () => {
@@ -63,5 +68,42 @@ describe("地圖標記排列", () => {
     const off = fanOffsets(courts, 115, 50);
     expect(off.D).toBe(0);
     expect([off.A, off.B, off.C]).toEqual([-50, 0, 50]);
+  });
+});
+
+describe("附近推薦（FR-2.5）", () => {
+  const base = { total: 6, color: "green", groupsLive: 0, groupsUpcoming: 0 } as const;
+  const court = (
+    code: string,
+    lat: number,
+    available: number,
+    crowd: CourtSummary["crowd"] = null,
+  ): CourtSummary => ({ ...base, code, name: code, lat, lng: 121.57, available, crowd });
+
+  const courts = [
+    court("X", 25.0, 0, { level: "FULL", minutesAgo: 3 }),
+    court("NEAR_BUSY", 25.0005, 6, { level: "CROWDED", minutesAgo: 1 }), // 擁擠 → 不推薦
+    court("NEAR_EMPTY", 25.001, 0), // 沒球 → 不推薦
+    court("A", 25.002, 3, { level: "NORMAL", minutesAgo: 10 }),
+    court("B", 25.003, 1), // 沒回報 → 可推薦
+    court("C", 25.004, 6, { level: "EMPTY", minutesAgo: 5 }),
+    court("D", 25.005, 6),
+  ];
+
+  it("沒球或擁擠／滿場時才需要推薦", () => {
+    expect(needsRecommendation(courts[0])).toBe(true);
+    expect(needsRecommendation(courts[1])).toBe(true);
+    expect(needsRecommendation(courts[3])).toBe(false);
+    expect(needsRecommendation(courts[4])).toBe(false);
+  });
+
+  it("依距離取最近 3 個：可借 > 0 且人潮 ≤ 普通，排除自己", () => {
+    const r = recommendNearby(courts, "X");
+    expect(r.map((c) => c.code)).toEqual(["A", "B", "C"]);
+    expect(r[0].distance).toBeLessThan(r[1].distance);
+  });
+
+  it("沒有符合條件的球場時回傳空陣列", () => {
+    expect(recommendNearby([courts[0], courts[1]], "X")).toEqual([]);
   });
 });

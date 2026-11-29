@@ -25,14 +25,13 @@ export function CourtList({
             type="button"
             onClick={() => onSelect(c.code)}
             aria-current={c.code === selected ? "true" : undefined}
-            className="hover:bg-muted/60 aria-[current=true]:bg-muted flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left transition-colors"
+            className="[@media(hover:hover)]:hover:bg-muted/60 active:bg-muted aria-[current=true]:bg-muted flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left transition-colors"
           >
             <div className="min-w-0 flex-1">
-              <p className="truncate font-medium">
-                <span className="text-muted-foreground mr-1.5 text-sm font-normal">{c.code}</span>
-                {c.name}
-              </p>
-              <p className="text-muted-foreground truncate text-sm">
+              <p className="truncate font-medium">{c.name}</p>
+              <p
+                className={`truncate text-sm ${c.crowd && c.crowd.level !== "EMPTY" && c.crowd.level !== "NORMAL" ? "text-status-yellow-ink font-medium" : "text-muted-foreground"}`}
+              >
                 {distances?.[c.code] != null && `${formatDistance(distances[c.code])} · `}
                 {crowdText(c.crowd)}
               </p>

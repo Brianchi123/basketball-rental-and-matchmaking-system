@@ -38,17 +38,28 @@ test.describe("地圖與球場資訊（Phase 3）", () => {
     await marker(page, "A4").click();
     const sheet = page.getByRole("region", { name: "河堤籃球場 A4" });
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByText("可借")).toBeVisible();
+    await expect(sheet.getByText("可借", { exact: true }).first()).toBeVisible();
     await expect(sheet.getByText(/擁擠 · \d+ 分鐘前回報/)).toBeVisible();
     // C04 唯一的揪團約 5 小時後開打，不在 2 小時內
     await expect(sheet.getByText("2 小時內沒有揪團")).toBeVisible();
     await expect(sheet.getByRole("link", { name: "看揪團" })).toBeVisible();
-    await expect(sheet.getByRole("link", { name: "在這裡發起揪團" })).toBeVisible();
+    await expect(sheet.getByRole("link", { name: "發起揪團" })).toBeVisible();
     await expect(sheet.getByRole("link", { name: "回報人潮" })).toBeVisible();
     await expect(page).toHaveURL(/court=C04/);
+    // 抽屜開著時 OSM 標示仍可見（OSM 使用規範）
+    await expect(page.getByRole("link", { name: "OpenStreetMap" })).toBeInViewport();
 
-    await sheet.getByRole("button", { name: "關閉" }).click();
-    await expect(sheet).toBeHidden();
+    // A4 擁擠 → 推薦附近人潮 ≤ 普通且有球的球場；點推薦會切換抽屜
+    await expect(sheet.getByText("A4 現在人很多，附近可以去：")).toBeVisible();
+    await sheet.getByRole("button", { name: /河堤籃球場 A3/ }).click();
+    const a3 = page.getByRole("region", { name: "河堤籃球場 A3" });
+    await expect(a3).toBeVisible();
+    await expect(page).toHaveURL(/court=C03/);
+    await expect(a3.getByText("用手機相機掃螢幕上的 QR Code 借球")).toBeVisible();
+    await expect(a3.getByRole("link", { name: /輸入 6 碼代碼/ })).toHaveAttribute("href", "/scan");
+
+    await a3.getByRole("button", { name: "關閉" }).click();
+    await expect(a3).toBeHidden();
   });
 
   test("切換列表模式，點列可開抽屜；網址保留狀態", async ({ page }) => {
@@ -57,10 +68,10 @@ test.describe("地圖與球場資訊（Phase 3）", () => {
     await expect(page).toHaveURL(/view=list/);
     const rows = page.getByRole("button", { name: /河堤籃球場 A\d+/ });
     await expect(rows).toHaveCount(10);
-    await expect(rows.first()).toContainText("C01");
+    await expect(rows.first()).toContainText("河堤籃球場 A1");
     await page.getByRole("button", { name: /河堤籃球場 A8\b/ }).click();
     await expect(page.getByRole("region", { name: "河堤籃球場 A8" })).toContainText(
-      "這裡暫時沒球可借",
+      "A8 現在沒球可借",
     );
 
     await page.reload();

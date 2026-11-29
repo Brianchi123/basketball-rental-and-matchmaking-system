@@ -1,4 +1,5 @@
 import { GROUP, MAP, type CrowdLevel } from "@/config/rules";
+import { distanceMeters } from "@/lib/geo";
 import type { Db, Tx } from "@/server/types";
 
 /** 球場地圖與即時資訊（FR-2）。 */
@@ -45,6 +46,38 @@ export interface CourtSummary {
   groupsLive: number;
   /** 2 小時內即將開始的揪團數 */
   groupsUpcoming: number;
+}
+
+// ── FR-2.5 附近推薦（純函式，用戶端與伺服器共用） ──────────────────
+
+const CALM_CROWD: CrowdLevel[] = ["EMPTY", "NORMAL"];
+
+/** 人潮「擁擠／滿場」或沒球時，卡片要顯示附近推薦。 */
+export function needsRecommendation(court: Pick<CourtSummary, "available" | "crowd">): boolean {
+  return court.available === 0 || (court.crowd != null && !CALM_CROWD.includes(court.crowd.level));
+}
+
+/**
+ * 依距離列出最近的球場：可借 > 0 且人潮 ≤ 普通（沒有回報視為未知，也列入）。
+ * 回傳附距離（公尺）。
+ */
+export function recommendNearby(
+  courts: CourtSummary[],
+  fromCode: string,
+  count: number = MAP.RECOMMEND_COUNT,
+): Array<CourtSummary & { distance: number }> {
+  const from = courts.find((c) => c.code === fromCode);
+  if (!from) return [];
+  return courts
+    .filter(
+      (c) =>
+        c.code !== fromCode &&
+        c.available > 0 &&
+        (c.crowd == null || CALM_CROWD.includes(c.crowd.level)),
+    )
+    .map((c) => ({ ...c, distance: distanceMeters(from, c) }))
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, count);
 }
 
 /** 所有球場的即時摘要（地圖首頁、列表、輪詢 API）。 */

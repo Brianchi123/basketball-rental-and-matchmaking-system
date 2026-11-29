@@ -1,6 +1,6 @@
 "use client";
 
-import { List, LoaderCircle, LocateFixed, Map as MapIcon, WifiOff } from "lucide-react";
+import { List, LoaderCircle, LocateFixed, Map as MapIcon, RefreshCw, WifiOff } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import type { CourtSummary } from "@/server/services/court";
 import { Legend } from "./availability";
 import { CourtList } from "./court-list";
 import { CourtSheet } from "./court-sheet";
-import { useCourts } from "./use-courts";
+import { useCourts, useSecondsSince } from "./use-courts";
 
 const CourtMap = dynamic(() => import("./court-map"), {
   ssr: false,
@@ -44,7 +44,8 @@ export function CourtExplorer({
   initialView: View;
   initialCourt: string | null;
 }) {
-  const { courts, error } = useCourts(initialCourts);
+  const { courts, error, updatedAt } = useCourts(initialCourts);
+  const secondsAgo = useSecondsSince(updatedAt);
   const [view, setView] = useState<View>(initialView);
   const [selected, setSelected] = useState<string | null>(initialCourt);
   const [position, setPosition] = useState<LatLng | null>(null);
@@ -92,8 +93,8 @@ export function CourtExplorer({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="bg-background flex h-14 shrink-0 items-center justify-between gap-3 border-b px-4">
-        <div role="group" aria-label="顯示方式" className="bg-muted flex rounded-lg p-1">
+      <div className="bg-background flex h-16 shrink-0 items-center justify-between gap-3 border-b px-4">
+        <div role="group" aria-label="顯示方式" className="bg-muted flex shrink-0 rounded-lg p-1">
           {(
             [
               ["map", "地圖", MapIcon],
@@ -105,14 +106,19 @@ export function CourtExplorer({
               type="button"
               aria-pressed={view === v}
               onClick={() => switchView(v)}
-              className="text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground flex h-9 min-w-[4.5rem] items-center justify-center gap-1.5 rounded-md px-3 text-[15px] font-medium transition-colors aria-pressed:shadow-sm"
+              className="text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground flex h-11 min-w-[5rem] items-center justify-center gap-1.5 rounded-md px-3 text-[15px] font-medium whitespace-nowrap transition-colors aria-pressed:shadow-sm"
             >
               <Icon className="size-4" aria-hidden />
               {label}
             </button>
           ))}
         </div>
-        <Legend />
+        {secondsAgo != null && !error && (
+          <p className="text-muted-foreground flex items-center gap-1.5 text-sm whitespace-nowrap">
+            <RefreshCw className="size-3.5" aria-hidden />
+            {secondsAgo < 3 ? "剛剛更新" : `${secondsAgo} 秒前更新`}
+          </p>
+        )}
       </div>
 
       {error && (
@@ -127,7 +133,14 @@ export function CourtExplorer({
 
       <div className="relative min-h-0 flex-1">
         {view === "map" ? (
-          <CourtMap courts={courts} selected={selected} onSelect={select} />
+          <>
+            <CourtMap courts={courts} selected={selected} onSelect={select} onMapClick={close} />
+            {!selectedCourt && (
+              <div className="pointer-events-none absolute bottom-3 left-3 z-[1000]">
+                <Legend />
+              </div>
+            )}
+          </>
         ) : (
           <div className="h-full overflow-y-auto pb-[45vh]">
             <div className="flex items-center justify-between gap-3 px-4 py-3">
@@ -165,8 +178,10 @@ export function CourtExplorer({
         {selectedCourt && (
           <CourtSheet
             court={selectedCourt}
+            courts={courts}
             distance={distances?.[selectedCourt.code]}
             onClose={close}
+            onSelect={select}
           />
         )}
       </div>

@@ -17,7 +17,7 @@ export async function generateMetadata({
   params: Promise<{ code: string }>;
 }): Promise<Metadata> {
   const court = await findCourtByCode(prisma, (await params).code);
-  return { title: court ? `${court.code} ${court.name}` : "找不到球場" };
+  return { title: court ? court.name : "找不到球場" };
 }
 
 /** 球場詳情（spec.md §8）：球數、人潮、揪團、回報人潮（Phase 8）。 */
@@ -39,7 +39,7 @@ export default async function CourtPage({ params }: { params: Promise<{ code: st
       <div className="mt-2">
         <p className="text-muted-foreground flex items-center gap-1 text-sm">
           <MapPin className="size-4" aria-hidden />
-          {court.code} · {court.address}
+          {court.address}
         </p>
         <h1 className="mt-0.5 text-2xl font-semibold tracking-tight">{court.name}</h1>
       </div>

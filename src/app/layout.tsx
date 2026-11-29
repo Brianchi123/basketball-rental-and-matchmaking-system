@@ -25,6 +25,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  // 讓 env(safe-area-inset-*) 生效（底部抽屜避開 iPhone home indicator）
+  viewportFit: "cover",
 };
 
 export default function RootLayout({
