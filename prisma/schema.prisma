@@ -177,6 +177,8 @@ model Borrow {
   returnCondition    String?
   /// 回報問題後「免掃碼改借」而來（這種借用不能再免掃碼改借一次）
   viaReborrow        Boolean   @default(false)
+  /// 判定遺失後球被尋回的時間（只處理一次退款／回補，FR-6.3）
+  lostRecoveredAt    DateTime?
 
   user          User           @relation(fields: [userId], references: [id])
   ball          Ball           @relation(fields: [ballId], references: [id])

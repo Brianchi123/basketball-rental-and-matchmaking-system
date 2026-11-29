@@ -406,3 +406,94 @@ describe("後台總覽與借用紀錄（FR-12.1、12.4）", () => {
     expect(await searchBorrows(prisma, { date: "2026-12-02", at: T0 })).toHaveLength(0);
   });
 });
+
+describe("Phase 5 code review 回歸測試", () => {
+  beforeEach(() => clearDatabase(prisma));
+
+  it("遺失尋回只退款／回補一次；之後管理者手動標遺失再放回不會重複", async () => {
+    const court = await createTestCourt(prisma, 1);
+    const admin = await createTestUser(prisma, T0, { role: "ADMIN" });
+    const user = await createTestUser(prisma, T0, { creditScore: 90 });
+    const b = await borrowAt(court.id, user.id);
+    await runScheduledTasks(
+      prisma,
+      new Date(b.dueAt.getTime() + BORROW.LOST_AFTER_OVERDUE_HOURS * HOUR),
+    );
+    const ball = await prisma.ball.findFirstOrThrow({ where: { courtId: court.id } });
+    const recover = (when: Date) =>
+      setBallStatusByAdmin(prisma, {
+        ballId: ball.id,
+        toStatus: "AVAILABLE",
+        reason: "找到",
+        adminId: admin.id,
+        at: when,
+        refundCompensation: true,
+        restoreCredit: true,
+      });
+    await recover(at(3 * DAY));
+    await setBallStatusByAdmin(prisma, {
+      ballId: ball.id,
+      toStatus: "LOST",
+      reason: "又找不到",
+      adminId: admin.id,
+      at: at(4 * DAY),
+    });
+    await recover(at(5 * DAY));
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).creditScore).toBe(90);
+    expect(
+      await prisma.creditEvent.count({ where: { userId: user.id, reason: "LOST_RECOVERED" } }),
+    ).toBe(1);
+  });
+
+  it("兩輪排程同時跑，停權恢復也只到 60", async () => {
+    const u = await createTestUser(prisma, T0, { creditScore: 30 });
+    await prisma.user.update({ where: { id: u.id }, data: { suspendedAt: T0 } });
+    const when = at(CREDIT.SUSPEND_AUTO_RESTORE_DAYS * DAY);
+    await Promise.all([runScheduledTasks(prisma, when), runScheduledTasks(prisma, when)]);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).creditScore).toBe(
+      CREDIT.AUTO_RESTORE_SCORE,
+    );
+    expect(
+      await prisma.creditEvent.count({ where: { userId: u.id, reason: "AUTO_RESTORE" } }),
+    ).toBe(1);
+  });
+
+  it("損壞判定不會改動已判定遺失的球", async () => {
+    const court = await createTestCourt(prisma, 1);
+    const admin = await createTestUser(prisma, T0, { role: "ADMIN" });
+    const ball = await prisma.ball.findFirstOrThrow({ where: { courtId: court.id } });
+    await prisma.ball.update({ where: { id: ball.id }, data: { status: "LOST" } });
+    const r = await prisma.damageReport.create({
+      data: {
+        ballId: ball.id,
+        source: "ADMIN",
+        description: "x",
+        status: "PENDING",
+        createdAt: T0,
+      },
+    });
+    await resolveDamageReport(prisma, {
+      reportId: r.id,
+      verdict: "NO_ISSUE",
+      adminId: admin.id,
+      at: T0,
+    });
+    expect((await prisma.ball.findUniqueOrThrow({ where: { id: ball.id } })).status).toBe("LOST");
+  });
+
+  it("調整或解除停權時找不到使用者 → NOT_FOUND（不拋錯）", async () => {
+    const admin = await createTestUser(prisma, T0, { role: "ADMIN" });
+    expect(
+      await adjustCreditByAdmin(prisma, {
+        userId: "missing",
+        delta: 5,
+        note: "x",
+        adminId: admin.id,
+        at: T0,
+      }),
+    ).toMatchObject({ ok: false, error: "NOT_FOUND" });
+    expect(
+      await liftSuspension(prisma, { userId: "missing", note: "x", adminId: admin.id, at: T0 }),
+    ).toMatchObject({ ok: false, error: "NOT_FOUND" });
+  });
+});

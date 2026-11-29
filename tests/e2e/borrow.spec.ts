@@ -67,7 +67,12 @@ test.describe("Kiosk＋借還球＋付款（Phase 4）", () => {
       await page.waitForTimeout(CLOCK_CACHE_WAIT_MS);
 
       // 7. 掃碼還球（正常）
-      const token2 = await kioskToken(kiosk, token1);
+      // 快轉後 Kiosk 畫面最多 2 秒才換新 QR；直接向 Kiosk API 取「伺服器現在」的 QR，避免掃到快轉前的舊碼
+      const res = await page.request.get(
+        `/api/kiosk/C01?key=${encodeURIComponent(kioskKey("C01"))}`,
+      );
+      const token2 = ((await res.json()) as { token: string }).token;
+      expect(token2).not.toBe(token1);
       await page.goto(`/k/${token2}`);
       await expect(page.getByRole("heading", { name: "在 A1 還球" })).toBeVisible();
       await expect(page.getByText("NT$30")).toBeVisible();

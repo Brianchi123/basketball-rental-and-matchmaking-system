@@ -6,10 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { type FormState, initialFormState } from "@/lib/action-state";
+import { BORROW, CREDIT } from "@/config/rules";
 import {
+  ADMIN_SETTABLE_STATUSES,
   BALL_STATUS_LABELS,
   DAMAGE_VERDICT_LABELS,
   DAMAGE_VERDICTS,
+  VERDICT_DEFAULT_BALL_STATUS,
   type DamageVerdict,
 } from "@/lib/enums";
 import {
@@ -22,7 +25,7 @@ import {
   timeWarpAction,
 } from "./actions";
 
-const SETTABLE = ["AVAILABLE", "MAINTENANCE", "DAMAGED", "LOST"] as const;
+const SETTABLE = ADMIN_SETTABLE_STATUSES;
 const selectClass =
   "border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-11 rounded-lg border px-3 text-base outline-none focus-visible:ring-3";
 
@@ -97,12 +100,7 @@ export function BallStatusForm({ ballId, current }: { ballId: string; current: s
   );
 }
 
-const DEFAULT_BALL: Record<DamageVerdict, string> = {
-  NO_ISSUE: "AVAILABLE",
-  NORMAL_WEAR: "MAINTENANCE",
-  MINOR: "MAINTENANCE",
-  SEVERE: "DAMAGED",
-};
+const DEFAULT_BALL = VERDICT_DEFAULT_BALL_STATUS;
 
 /** 損壞判定（FR-12.3）。 */
 export function DamageVerdictForm({
@@ -138,8 +136,14 @@ export function DamageVerdictForm({
                 className="accent-primary"
               />
               {DAMAGE_VERDICT_LABELS[v]}
-              {v === "MINOR" && <span className="text-muted-foreground text-sm">−10</span>}
-              {v === "SEVERE" && <span className="text-muted-foreground text-sm">−30＋NT$300</span>}
+              {v === "MINOR" && (
+                <span className="text-muted-foreground text-sm">{CREDIT.DAMAGE_MINOR}</span>
+              )}
+              {v === "SEVERE" && (
+                <span className="text-muted-foreground text-sm">
+                  {CREDIT.DAMAGE_SEVERE}＋NT${BORROW.DAMAGE_COMPENSATION}
+                </span>
+              )}
             </label>
           ))}
         </div>

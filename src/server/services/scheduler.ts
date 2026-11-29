@@ -132,7 +132,7 @@ export async function runScheduledTasks(db: Db, at: Date): Promise<SchedulerResu
           ballId: b.ballId,
           fromStatus: b.ball.status,
           toStatus: "LOST",
-          reason: "逾期超過 24 小時，系統判定遺失",
+          reason: `逾期超過 ${BORROW.LOST_AFTER_OVERDUE_HOURS} 小時，系統判定遺失`,
           createdAt: at,
         },
       });
@@ -192,13 +192,24 @@ export async function runScheduledTasks(db: Db, at: Date): Promise<SchedulerResu
       creditScore: { lt: CREDIT.SUSPEND_BELOW },
       payments: { none: { status: { in: [...UNPAID_PAYMENT_STATUSES] } } },
     },
-    select: { id: true, creditScore: true },
+    select: { id: true },
   });
   for (const u of restorable) {
-    await db.$transaction(async (tx) => {
+    const done = await db.$transaction(async (tx) => {
+      // 在 transaction 內重新確認（可能剛被管理者解除、或另一輪排程處理過）
+      const fresh = await tx.user.findFirst({
+        where: {
+          id: u.id,
+          suspendedAt: { lte: suspendedBefore },
+          creditScore: { lt: CREDIT.SUSPEND_BELOW },
+          payments: { none: { status: { in: [...UNPAID_PAYMENT_STATUSES] } } },
+        },
+        select: { creditScore: true },
+      });
+      if (!fresh) return false;
       await applyCreditChange(tx, {
         userId: u.id,
-        delta: CREDIT.AUTO_RESTORE_SCORE - u.creditScore,
+        delta: CREDIT.AUTO_RESTORE_SCORE - fresh.creditScore,
         reason: "AUTO_RESTORE",
         note: `停權滿 ${CREDIT.SUSPEND_AUTO_RESTORE_DAYS} 天且無欠款，自動恢復`,
         at,
@@ -211,8 +222,9 @@ export async function runScheduledTasks(db: Db, at: Date): Promise<SchedulerResu
         link: "/me",
         at,
       });
+      return true;
     });
-    result.restored++;
+    if (done) result.restored++;
   }
 
   // 7. 優惠券到期前 3 天提醒

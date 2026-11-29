@@ -1,6 +1,9 @@
 import { BORROW, CREDIT } from "@/config/rules";
 import {
+  ADMIN_SETTABLE_STATUSES,
   BALL_STATUSES,
+  VERDICT_DEFAULT_BALL_STATUS,
+  type AdminSettableStatus,
   DAMAGE_VERDICT_LABELS,
   UNPAID_PAYMENT_STATUSES,
   type BallStatus,
@@ -47,8 +50,7 @@ export async function getAdminOverview(db: Db, at: Date) {
 
 // ── 球列表與狀態調整（FR-12.2、FR-6.3） ──────────────────────────
 
-export const ADMIN_SETTABLE_STATUSES = ["AVAILABLE", "MAINTENANCE", "DAMAGED", "LOST"] as const;
-export type AdminSettableStatus = (typeof ADMIN_SETTABLE_STATUSES)[number];
+export { ADMIN_SETTABLE_STATUSES, VERDICT_DEFAULT_BALL_STATUS, type AdminSettableStatus };
 
 export async function listBalls(db: Db, filter: { courtCode?: string; status?: string }) {
   return db.ball.findMany({
@@ -121,12 +123,17 @@ export async function setBallStatusByAdmin(
     // 遺失球尋回（FR-6.3）
     const recovered = ball.status === "LOST" && input.toStatus === "AVAILABLE";
     if (recovered) {
+      // 只處理「系統判定遺失、尚未尋回」的那次借用；管理者手動標遺失的球不會退款／回補
       const lostBorrow = await tx.borrow.findFirst({
-        where: { ballId: ball.id, status: "LOST" },
+        where: { ballId: ball.id, status: "LOST", lostRecoveredAt: null },
         orderBy: { borrowedAt: "desc" },
         select: { id: true, userId: true },
       });
       if (lostBorrow) {
+        await tx.borrow.update({
+          where: { id: lostBorrow.id },
+          data: { lostRecoveredAt: input.at },
+        });
         if (input.refundCompensation) {
           const comp = await tx.payment.findFirst({
             where: { borrowId: lostBorrow.id, type: "LOST_COMPENSATION" },
@@ -194,14 +201,6 @@ export function listPendingDamageReports(db: Db) {
   });
 }
 
-/** 判定後球的預設處置（管理者可改，SEVERE 一律為損壞）。 */
-export const VERDICT_DEFAULT_BALL_STATUS: Record<DamageVerdict, AdminSettableStatus> = {
-  NO_ISSUE: "AVAILABLE",
-  NORMAL_WEAR: "MAINTENANCE",
-  MINOR: "MAINTENANCE",
-  SEVERE: "DAMAGED",
-};
-
 export type VerdictError = "NOT_FOUND" | "ALREADY_RESOLVED";
 
 export async function resolveDamageReport(
@@ -241,7 +240,12 @@ export async function resolveDamageReport(
       input.verdict === "SEVERE"
         ? "DAMAGED"
         : (input.ballStatus ?? VERDICT_DEFAULT_BALL_STATUS[input.verdict]);
-    if (report.ball.status !== toStatus && report.ball.status !== "BORROWED") {
+    // 借出中或已判定遺失的球不在這裡改（遺失請走「球」頁的尋回流程）
+    if (
+      report.ball.status !== toStatus &&
+      report.ball.status !== "BORROWED" &&
+      report.ball.status !== "LOST"
+    ) {
       await tx.ball.update({ where: { id: report.ball.id }, data: { status: toStatus } });
       await tx.ballEvent.create({
         data: {
@@ -409,7 +413,9 @@ export async function getUserDetail(db: Db, userId: string) {
 export async function adjustCreditByAdmin(
   db: Db,
   input: { userId: string; delta: number; note: string; adminId: string; at: Date },
-) {
+): Promise<Result<{ before: number; after: number }, "NOT_FOUND">> {
+  const exists = await db.user.findUnique({ where: { id: input.userId }, select: { id: true } });
+  if (!exists) return fail("NOT_FOUND", "找不到這位使用者");
   return db.$transaction(async (tx) => {
     const r = await applyCreditChange(tx, {
       userId: input.userId,
@@ -429,7 +435,7 @@ export async function adjustCreditByAdmin(
         at: input.at,
       });
     }
-    return r;
+    return { ok: true as const, before: r.before, after: r.after };
   });
 }
 
@@ -437,12 +443,13 @@ export async function adjustCreditByAdmin(
 export async function liftSuspension(
   db: Db,
   input: { userId: string; note: string; adminId: string; at: Date },
-): Promise<Result<{ after: number }, "NOT_SUSPENDED">> {
+): Promise<Result<{ after: number }, "NOT_SUSPENDED" | "NOT_FOUND">> {
   return db.$transaction(async (tx) => {
-    const user = await tx.user.findUniqueOrThrow({
+    const user = await tx.user.findUnique({
       where: { id: input.userId },
       select: { creditScore: true },
     });
+    if (!user) return fail("NOT_FOUND", "找不到這位使用者");
     if (user.creditScore >= CREDIT.SUSPEND_BELOW)
       return fail("NOT_SUSPENDED", "這位使用者沒有被停權");
     const r = await applyCreditChange(tx, {

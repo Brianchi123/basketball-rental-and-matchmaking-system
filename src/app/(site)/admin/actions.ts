@@ -123,6 +123,7 @@ export async function adjustCreditAction(_prev: FormState, formData: FormData): 
   if (!parsed.success) return { ...fieldError(parsed.error), values };
   await ensureClockSynced();
   const r = await adjustCreditByAdmin(prisma, { ...parsed.data, adminId: me.id, at: now() });
+  if (!r.ok) return { status: "error", message: r.message, values };
   revalidatePath("/admin", "layout");
   return { status: "success", message: `信用分數 ${r.before} → ${r.after}` };
 }
@@ -205,8 +206,9 @@ export async function resetDemoDataAction(
   if (!me) return FORBIDDEN;
   if (!isDevToolsEnabled())
     return { status: "error", message: "開發工具未啟用（ENABLE_DEV_TOOLS）" };
-  await resetDemoData(prisma, now());
+  // 先回到真實時間，再以真實時間重新產生種子資料（避免資料全落在快轉後的未來）
   await setClockOffset(clockStore, 0);
+  await resetDemoData(prisma, now());
   revalidatePath("/", "layout");
   redirect("/login?next=%2Fadmin%2Fdev");
 }

@@ -8,7 +8,8 @@ import { runScheduledTasks } from "@/server/services/scheduler";
 const g = globalThis as unknown as { __schedulerRunning?: Promise<unknown> | null };
 
 export async function runSchedulerNow() {
-  if (g.__schedulerRunning) await g.__schedulerRunning.catch(() => {});
+  // 等到沒有任何一輪在跑才開始（多個呼叫者同時等待時，只會一個接一個執行）
+  while (g.__schedulerRunning) await g.__schedulerRunning.catch(() => {});
   const run = (async () => {
     await ensureClockSynced({ force: true });
     return runScheduledTasks(prisma, now());

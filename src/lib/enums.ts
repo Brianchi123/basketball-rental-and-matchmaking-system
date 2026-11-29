@@ -170,3 +170,15 @@ export const APP_SETTING_KEYS = {
   CLOCK_OFFSET_MS: "clockOffsetMs",
   MOCK_RAIN_PROBABILITY: "mockRainProbability",
 } as const;
+
+/** 管理者可以手動設定的球況（FR-12.2） */
+export const ADMIN_SETTABLE_STATUSES = ["AVAILABLE", "MAINTENANCE", "DAMAGED", "LOST"] as const;
+export type AdminSettableStatus = (typeof ADMIN_SETTABLE_STATUSES)[number];
+
+/** 損壞判定後球的預設處置（管理者可改，SEVERE 一律為損壞） */
+export const VERDICT_DEFAULT_BALL_STATUS: Record<DamageVerdict, AdminSettableStatus> = {
+  NO_ISSUE: "AVAILABLE",
+  NORMAL_WEAR: "MAINTENANCE",
+  MINOR: "MAINTENANCE",
+  SEVERE: "DAMAGED",
+};

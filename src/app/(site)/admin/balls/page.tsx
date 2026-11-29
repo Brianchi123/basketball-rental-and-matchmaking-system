@@ -96,7 +96,7 @@ export default async function AdminBallsPage({
                 </p>
               </div>
               {editable ? (
-                <BallStatusForm ballId={b.id} current={b.status} />
+                <BallStatusForm key={b.status} ballId={b.id} current={b.status} />
               ) : (
                 <p className="text-muted-foreground text-sm md:pt-2">
                   {b.status === "BORROWED"
