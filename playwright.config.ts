@@ -39,6 +39,7 @@ export default defineConfig({
       ENABLE_DEV_TOOLS: "true",
       EMAIL_ADAPTER: "file",
       EMAIL_OUTBOX_PATH: E2E_OUTBOX,
+      NEXT_DIST_DIR: ".next-e2e",
     },
     reuseExistingServer: false,
     timeout: 120_000,

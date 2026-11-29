@@ -5,6 +5,13 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --color-status-green: var(--status-green);
+  --color-status-green-soft: var(--status-green-soft);
+  --color-status-yellow: var(--status-yellow);
+  --color-status-yellow-ink: var(--status-yellow-ink);
+  --color-status-yellow-soft: var(--status-yellow-soft);
+  --color-status-red: var(--status-red);
+  --color-status-red-soft: var(--status-red-soft);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
@@ -55,6 +62,14 @@
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
+  /* 可借球數狀態：一律搭配數字顯示，不只靠顏色 */
+  --status-green: oklch(0.52 0.13 152);
+  --status-green-soft: oklch(0.95 0.04 152);
+  --status-yellow: oklch(0.8 0.15 85);
+  --status-yellow-ink: oklch(0.38 0.08 70);
+  --status-yellow-soft: oklch(0.96 0.05 90);
+  --status-red: oklch(0.55 0.2 27);
+  --status-red-soft: oklch(0.95 0.03 27);
   /* 籃球橘：白字對比 ≥ 4.5:1 */
   --primary: oklch(0.56 0.17 45);
   --primary-foreground: oklch(0.99 0 0);
@@ -142,5 +157,77 @@
   }
   .tabular {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ── 地圖（Leaflet） ───────────────────────────────────────── */
+.leaflet-container {
+  font-family: inherit;
+  background: oklch(0.95 0.005 90);
+}
+.court-pin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 48px;
+  transform-origin: 50% 22px;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.court-marker {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  border: 3px solid white;
+  font-weight: 700;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 6px oklch(0 0 0 / 0.3);
+}
+.court-marker[data-color="green"] {
+  background: var(--status-green);
+  color: white;
+}
+.court-marker[data-color="yellow"] {
+  background: var(--status-yellow);
+  color: var(--status-yellow-ink);
+}
+.court-marker[data-color="red"] {
+  background: var(--status-red);
+  color: white;
+}
+.court-label {
+  padding: 0 6px;
+  border-radius: 6px;
+  background: oklch(1 0 0 / 0.92);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  box-shadow: 0 1px 3px oklch(0 0 0 / 0.2);
+}
+.court-pin[data-selected="true"] {
+  transform: scale(1.2);
+}
+.court-pin[data-selected="true"] .court-marker {
+  border-color: var(--foreground);
+  box-shadow: 0 4px 12px oklch(0 0 0 / 0.35);
+}
+.court-pin[data-selected="true"] .court-label {
+  background: var(--foreground);
+  color: var(--background);
+}
+.leaflet-marker-icon:focus-visible {
+  outline: none;
+}
+.leaflet-marker-icon:focus-visible .court-marker {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .court-marker {
+    transition: none;
   }
 }

@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import { MAP } from "@/config/rules";
+import { fanOffsets, shortLabel } from "@/lib/court-pins";
+import { formatDate, formatDateTime, formatNT, formatTime } from "@/lib/format";
+import { distanceMeters, formatDistance } from "@/lib/geo";
+import { markerColor } from "@/server/services/court";
+
+describe("標記顏色（FR-2.1）", () => {
+  it("≥3 綠、1–2 黃、0 紅", () => {
+    expect(markerColor(6)).toBe("green");
+    expect(markerColor(MAP.GREEN_MIN_AVAILABLE)).toBe("green");
+    expect(markerColor(2)).toBe("yellow");
+    expect(markerColor(MAP.YELLOW_MIN_AVAILABLE)).toBe("yellow");
+    expect(markerColor(0)).toBe("red");
+  });
+});
+
+describe("時間格式（Asia/Taipei，與執行環境時區無關）", () => {
+  // 2026-11-29 15:05 UTC = 11/29（日）23:05 台北；跨日檢查
+  const d = new Date("2026-11-29T15:05:00Z");
+  it("日期時間含星期", () => {
+    expect(formatDateTime(d)).toBe("11/29（日）23:05");
+    expect(formatDateTime(new Date("2026-11-29T16:30:00Z"))).toBe("11/30（一）00:30");
+  });
+  it("日期、時間、金額", () => {
+    expect(formatDate(d)).toBe("2026/11/29");
+    expect(formatTime(d)).toBe("23:05");
+    expect(formatNT(1200)).toBe("NT$1,200");
+    expect(formatNT(30)).toBe("NT$30");
+  });
+});
+
+describe("距離", () => {
+  it("河堤 A1 到 A2 約 19 公尺、A1 到 A10 約 1.3 公里", () => {
+    const a1 = { lat: 24.995368, lng: 121.573929 };
+    const a2 = { lat: 24.995483, lng: 121.573791 };
+    const a10 = { lat: 24.983418, lng: 121.571091 };
+    expect(distanceMeters(a1, a2)).toBeGreaterThan(15);
+    expect(distanceMeters(a1, a2)).toBeLessThan(25);
+    expect(distanceMeters(a1, a10)).toBeGreaterThan(1250);
+    expect(distanceMeters(a1, a10)).toBeLessThan(1400);
+  });
+  it("顯示格式", () => {
+    expect(formatDistance(347)).toBe("350 m");
+    expect(formatDistance(1349)).toBe("1.3 km");
+  });
+});
+
+describe("地圖標記排列", () => {
+  it("短名稱：取名稱最後的代號，否則用球場代號", () => {
+    expect(shortLabel({ code: "C01", name: "河堤籃球場 A1" })).toBe("A1");
+    expect(shortLabel({ code: "C10", name: "河堤籃球場 A10" })).toBe("A10");
+    expect(shortLabel({ code: "C03", name: "政大體育館" })).toBe("C03");
+  });
+
+  it("相近的球場左右排開、遠的不動；鏈狀相近也併成一組", () => {
+    const courts = [
+      { code: "A", lat: 25, lng: 121 },
+      { code: "B", lat: 25.0001, lng: 121 }, // 距 A 約 11 m
+      { code: "C", lat: 25.0011, lng: 121 }, // 距 B 約 111 m、距 A 約 122 m
+      { code: "D", lat: 25.01, lng: 121 }, // 很遠
+    ];
+    const off = fanOffsets(courts, 115, 50);
+    expect(off.D).toBe(0);
+    expect([off.A, off.B, off.C]).toEqual([-50, 0, 50]);
+  });
+});

@@ -1,13 +1,30 @@
-// Phase 0 佔位首頁；Phase 3 換成地圖首頁（spec.md §5.2）。
-export default function Home() {
+import { CourtExplorer } from "@/components/courts/court-explorer";
+import { now } from "@/lib/clock";
+import { ensureClockSynced } from "@/lib/clock-sync";
+import { prisma } from "@/lib/prisma";
+import { listCourtSummaries } from "@/server/services/court";
+
+export const dynamic = "force-dynamic";
+
+/** 地圖首頁（FR-2）：伺服器先算好一次，之後由用戶端每 5 秒輪詢。 */
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ view?: string; court?: string }>;
+}) {
+  const sp = await searchParams;
+  await ensureClockSynced();
+  const courts = await listCourtSummaries(prisma, now());
+  const initialCourt = courts.some((c) => c.code === sp.court) ? sp.court! : null;
+
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-3 px-4 py-12">
-      <p className="text-muted-foreground text-sm">政大周邊 10 個籃球場</p>
-      <h1 className="text-2xl font-semibold tracking-tight">球場籃球租借與揪團</h1>
-      <p className="text-muted-foreground">
-        掃描置物櫃螢幕上的 QR Code 借還球，找人揪團，成團後替團隊保留一顆球。
-      </p>
-      <p className="text-muted-foreground mt-6 text-xs">系統建置中（Phase 0）</p>
+    <main className="h-[calc(100dvh-3.5rem)]">
+      <h1 className="sr-only">政大河堤籃球場地圖</h1>
+      <CourtExplorer
+        initialCourts={courts}
+        initialView={sp.view === "list" ? "list" : "map"}
+        initialCourt={initialCourt}
+      />
     </main>
   );
 }

@@ -1,39 +1,47 @@
 import { APP } from "@/config/rules";
 
-const dateTime = new Intl.DateTimeFormat(APP.LOCALE, {
-  timeZone: APP.TIMEZONE,
-  month: "numeric",
-  day: "numeric",
-  weekday: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
+/**
+ * 時間格式化（Asia/Taipei）。
+ *
+ * 刻意不用 Intl.DateTimeFormat 的星期等文字：Node 與瀏覽器的 ICU 資料不同（例如「週日」vs「日」），
+ * 會造成 React hydration mismatch。台灣沒有日光節約時間，固定 UTC+8 即可精確換算。
+ */
+const TAIPEI_OFFSET_MS = 8 * 60 * 60 * 1000;
+const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 
-const date = new Intl.DateTimeFormat(APP.LOCALE, {
-  timeZone: APP.TIMEZONE,
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-});
+function taipeiParts(d: Date) {
+  const t = new Date(d.getTime() + TAIPEI_OFFSET_MS);
+  return {
+    y: t.getUTCFullYear(),
+    m: t.getUTCMonth() + 1,
+    d: t.getUTCDate(),
+    w: WEEKDAYS[t.getUTCDay()],
+    hh: String(t.getUTCHours()).padStart(2, "0"),
+    mm: String(t.getUTCMinutes()).padStart(2, "0"),
+  };
+}
 
-const time = new Intl.DateTimeFormat(APP.LOCALE, {
-  timeZone: APP.TIMEZONE,
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
-
-/** 12/1（週一）14:30 */
+/** 12/1（一）14:30 */
 export function formatDateTime(d: Date): string {
-  return dateTime.format(d);
+  const p = taipeiParts(d);
+  return `${p.m}/${p.d}（${p.w}）${p.hh}:${p.mm}`;
 }
+
+/** 2026/12/1 */
 export function formatDate(d: Date): string {
-  return date.format(d);
+  const p = taipeiParts(d);
+  return `${p.y}/${p.m}/${p.d}`;
 }
+
+/** 14:30 */
 export function formatTime(d: Date): string {
-  return time.format(d);
+  const p = taipeiParts(d);
+  return `${p.hh}:${p.mm}`;
 }
+
+/** NT$1,200（千分位用固定規則，避免伺服器／瀏覽器差異） */
 export function formatNT(amount: number): string {
-  return `NT$${amount.toLocaleString(APP.LOCALE)}`;
+  return `NT$${String(Math.trunc(amount)).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
 }
+
+export const TIMEZONE = APP.TIMEZONE;

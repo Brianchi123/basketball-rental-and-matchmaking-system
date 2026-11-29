@@ -30,7 +30,7 @@ Demo 時讓手機連得到筆電：把 `.env` 的 `BASE_URL` 改成筆電區網 
 | `npm run lint` / `npm run typecheck` | ESLint／TypeScript 檢查 |
 | `npm run format` | Prettier 排版 |
 | `npm test` | 單元＋整合測試（Vitest；整合測試使用獨立的 `test.db`） |
-| `npm run test:e2e` | E2E 測試（Playwright，手機 viewport 390×844；使用獨立的 `e2e.db` 與 port 3100，不影響 demo 資料；第一次先執行 `npx playwright install chromium`）。執行前請先關掉 `npm run dev`（兩者共用 `.next`） |
+| `npm run test:e2e` | E2E 測試（Playwright，手機 viewport 390×844；使用獨立的 `e2e.db` 與 port 3100，不影響 demo 資料；第一次先執行 `npx playwright install chromium`）；建置輸出在 `.next-e2e`，可與 `npm run dev` 同時執行） |
 | `npm run db:migrate` | 修改 schema 後建立 migration |
 | `npm run db:seed` | 載入種子資料 |
 | `npm run db:reset` | 重設資料庫並載入種子資料 |
