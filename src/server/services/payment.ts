@@ -1,0 +1,133 @@
+import type { CouponType } from "@/config/rules";
+import type { PaymentMethod } from "@/lib/enums";
+import { applyCoupon, billingUnits } from "@/server/services/pricing";
+import { type Db, type Result, fail } from "@/server/types";
+
+/** 模擬付款（FR-5.3、5.4）。不串接任何真實金流。 */
+
+/** 付款頁資料：只有本人看得到（他人或不存在都回 null）。 */
+export async function getPaymentForUser(db: Db, paymentId: string, userId: string, at: Date) {
+  const payment = await db.payment.findFirst({
+    where: { id: paymentId, userId },
+    select: {
+      id: true,
+      type: true,
+      amount: true,
+      discount: true,
+      status: true,
+      method: true,
+      paidAt: true,
+      createdAt: true,
+      coupon: { select: { type: true } },
+      borrow: {
+        select: {
+          borrowedAt: true,
+          returnedAt: true,
+          rateApplied: true,
+          isOverdue: true,
+          court: { select: { name: true } },
+          ball: { select: { code: true } },
+        },
+      },
+    },
+  });
+  if (!payment) return null;
+
+  const coupons =
+    payment.status === "PAID"
+      ? []
+      : await db.coupon.findMany({
+          where: { userId, usedAt: null, expiresAt: { gt: at } },
+          orderBy: { expiresAt: "asc" },
+          select: { id: true, type: true, expiresAt: true },
+        });
+
+  const borrow = payment.borrow;
+  const units =
+    borrow?.returnedAt != null
+      ? billingUnits(borrow.returnedAt.getTime() - borrow.borrowedAt.getTime())
+      : null;
+
+  return { ...payment, units, coupons };
+}
+export type PaymentView = NonNullable<Awaited<ReturnType<typeof getPaymentForUser>>>;
+
+export type PayError = "NOT_FOUND" | "ALREADY_PAID" | "COUPON_INVALID" | "METHOD_REQUIRED";
+
+/**
+ * 模擬付款結果：
+ * - success：PAID，優惠券標記已使用
+ * - failure：FAILED，列入欠款（優惠券不綁定，之後重新付款可再用）
+ * 應付 0 元（例如優惠券全額折抵）時不需選付款方式，直接完成。
+ */
+export async function settlePayment(
+  db: Db,
+  input: {
+    userId: string;
+    paymentId: string;
+    outcome: "success" | "failure";
+    method: PaymentMethod | null;
+    couponId: string | null;
+    at: Date;
+  },
+): Promise<Result<{ status: "PAID" | "FAILED"; payable: number }, PayError>> {
+  return db.$transaction(async (tx) => {
+    const payment = await tx.payment.findFirst({
+      where: { id: input.paymentId, userId: input.userId },
+      select: { id: true, amount: true, status: true, borrow: { select: { rateApplied: true } } },
+    });
+    if (!payment) return fail("NOT_FOUND", "找不到這筆付款");
+    if (payment.status === "PAID") return fail("ALREADY_PAID", "這筆已經付過了");
+
+    let couponType: CouponType | null = null;
+    if (input.couponId) {
+      const coupon = await tx.coupon.findFirst({
+        where: {
+          id: input.couponId,
+          userId: input.userId,
+          usedAt: null,
+          expiresAt: { gt: input.at },
+        },
+        select: { type: true },
+      });
+      // 優惠券只折抵借用費
+      if (!coupon || !payment.borrow) return fail("COUPON_INVALID", "這張優惠券不能用了");
+      couponType = coupon.type as CouponType;
+    }
+    const { discount, payable } = applyCoupon(
+      payment.amount,
+      couponType,
+      payment.borrow?.rateApplied ?? 0,
+    );
+
+    if (payable > 0 && !input.method) return fail("METHOD_REQUIRED", "請選擇付款方式", "method");
+
+    if (input.outcome === "failure" && payable > 0) {
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: { status: "FAILED", method: input.method, discount: 0, couponId: null },
+      });
+      return { ok: true as const, status: "FAILED" as const, payable };
+    }
+
+    // 防止同一張券同時被兩筆付款使用
+    if (input.couponId) {
+      const { count } = await tx.coupon.updateMany({
+        where: { id: input.couponId, usedAt: null },
+        data: { usedAt: input.at },
+      });
+      if (count !== 1) return fail("COUPON_INVALID", "這張優惠券不能用了");
+    }
+    await tx.payment.update({
+      where: { id: payment.id },
+      data: {
+        status: "PAID",
+        paidAt: input.at,
+        method: payable > 0 ? input.method : null,
+        discount,
+        couponId: input.couponId,
+      },
+    });
+    return { ok: true as const, status: "PAID" as const, payable };
+  });
+}

@@ -38,7 +38,7 @@ test.describe("帳號（Phase 2）", () => {
   });
 
   test("密碼錯誤顯示錯誤訊息", async ({ page }) => {
-    await login(page, "general@demo.test", "wrong-password");
+    await login(page, "general@demo.test", "wrong-password", undefined, { expectSuccess: false });
     await expect(page.getByRole("alert").filter({ hasText: "email 或密碼不對" })).toBeVisible();
   });
 

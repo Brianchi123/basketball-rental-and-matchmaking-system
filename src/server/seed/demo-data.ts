@@ -236,7 +236,7 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
       opts.ballCode,
       "AVAILABLE",
       "BORROWED",
-      "借球",
+      "BORROW",
       opts.borrowedOffset,
       opts.who,
     );
@@ -244,7 +244,7 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
       opts.ballCode,
       "BORROWED",
       opts.condition === "NORMAL" ? "AVAILABLE" : "PENDING_INSPECTION",
-      opts.condition === "NORMAL" ? "還球" : "還球時回報損壞",
+      opts.condition === "NORMAL" ? "RETURN" : "RETURN_DAMAGED",
       returnedOffset,
       opts.who,
     );
@@ -379,7 +379,7 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
         rateApplied: BORROW.RATE_GENERAL,
       },
     });
-    await setBallStatus(ballCode, "AVAILABLE", "BORROWED", "借球", borrowedOffset, who);
+    await setBallStatus(ballCode, "AVAILABLE", "BORROWED", "BORROW", borrowedOffset, who);
   }
 
   // ── 揪團 ─────────────────────────────────────────────────────

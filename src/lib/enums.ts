@@ -113,6 +113,24 @@ export const POINT_TRANSACTION_TYPES = [
 ] as const;
 export type PointTransactionType = (typeof POINT_TRANSACTION_TYPES)[number];
 
+/** BallEvent.reason：系統動作用代碼（Kiosk 依此顯示開格訊息）；管理者手動調整時為自由文字 */
+export const BALL_EVENT_REASONS = {
+  BORROW: "BORROW",
+  CLAIM: "CLAIM",
+  RETURN: "RETURN",
+  RETURN_DAMAGED: "RETURN_DAMAGED",
+  PROBLEM_REPORT: "PROBLEM_REPORT",
+} as const;
+export type BallEventReason = (typeof BALL_EVENT_REASONS)[keyof typeof BALL_EVENT_REASONS];
+
+export const BALL_EVENT_REASON_LABELS: Record<BallEventReason, string> = {
+  BORROW: "借球",
+  CLAIM: "領取保留球",
+  RETURN: "還球",
+  RETURN_DAMAGED: "還球時回報損壞",
+  PROBLEM_REPORT: "借出後回報球有問題",
+};
+
 export const KIOSK_ACTIONS = ["BORROW", "RETURN", "CLAIM_RESERVATION"] as const;
 export type KioskAction = (typeof KIOSK_ACTIONS)[number];
 

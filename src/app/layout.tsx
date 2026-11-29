@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { SiteHeader } from "@/components/site-header";
 import "./globals.css";
 
 // 中文字由系統字型（PingFang TC／Noto Sans TC 等）補上。
@@ -36,10 +35,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="zh-Hant-TW" className={`${geistSans.variable} ${geistMono.variable}`}>
-      <body className="min-h-dvh antialiased">
-        <SiteHeader />
-        {children}
-      </body>
+      <body className="min-h-dvh antialiased">{children}</body>
     </html>
   );
 }

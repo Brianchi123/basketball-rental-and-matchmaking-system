@@ -191,12 +191,16 @@ export const KIOSK = {
   SHORT_CODE_LENGTH: 6,
   /** 開格訊息顯示秒數，之後回到 QR 畫面 */
   FEEDBACK_DISPLAY_SEC: 10,
+  /** 回報問題的描述字數上限 */
+  DESCRIPTION_MAX_LENGTH: 200,
 } as const;
 
 // ── 即時更新（輪詢） ────────────────────────────────────────────
 export const POLLING = {
   /** 可借球數、揪團人數、Kiosk 狀態 */
   REALTIME_MS: 5000,
+  /** Kiosk 畫面（換 QR、顯示開格；需在 5 秒內反映，取更短間隔） */
+  KIOSK_MS: 2000,
   /** 通知未讀數 */
   NOTIFICATIONS_MS: 15000,
   /** 開發／demo 排程執行間隔 */
