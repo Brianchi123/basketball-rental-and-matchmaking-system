@@ -2,7 +2,7 @@ import { GROUP, GROUP_LEVEL_LABELS, GROUP_LEVELS, type GroupLevel } from "@/conf
 import { formatDateTime, taipeiDayRange } from "@/lib/format";
 import { notify } from "@/server/services/notification";
 import { publicUserSelect } from "@/server/public-user";
-import { type Db, type Result, type Tx, fail } from "@/server/types";
+import { type Db, type Result, type Tx, fail, isUniqueViolation } from "@/server/types";
 
 /** 揪團（FR-7）。 */
 
@@ -134,6 +134,7 @@ export async function getGroupDetail(db: Db, groupId: string, viewerId: string |
     waitlist,
     reservation: g.reservations[0] ?? null,
     viewer: {
+      id: viewerId,
       isOrganizer: viewerId === g.organizerId,
       memberStatus: (mine?.status ?? null) as "JOINED" | "WAITLISTED" | null,
       waitlistPosition:
@@ -149,6 +150,31 @@ export async function getGroupDetail(db: Db, groupId: string, viewerId: string |
 export type GroupDetail = NonNullable<Awaited<ReturnType<typeof getGroupDetail>>>;
 
 // ── 共用 ─────────────────────────────────────────────────────────
+
+function isWriteConflict(e: unknown): boolean {
+  const code = (e as { code?: string })?.code;
+  const msg = String((e as { message?: string })?.message ?? "");
+  return code === "P2034" || /SQLITE_BUSY|database is locked|write conflict/i.test(msg);
+}
+
+/**
+ * 同時有人搶最後一個名額時，transaction 可能因寫入衝突失敗：自動重試幾次；
+ * 仍失敗或撞到 unique（同一人重複送出）時回傳友善錯誤，不讓使用者看到錯誤頁。
+ */
+async function withConflictRetry<T>(
+  run: () => Promise<T>,
+  onUnique: () => T,
+  attempts = 3,
+): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await run();
+    } catch (e) {
+      if (isUniqueViolation(e)) return onUnique();
+      if (!isWriteConflict(e) || i >= attempts) throw e;
+    }
+  }
+}
 
 function label(g: { court: { name: string }; startAt: Date }) {
   return `${g.court.name} ${formatDateTime(g.startAt)}`;
@@ -186,7 +212,13 @@ async function findOverlap(
 async function syncGroupStatus(tx: Tx, groupId: string, at: Date) {
   const g = await tx.group.findUniqueOrThrow({
     where: { id: groupId },
-    select: { status: true, targetPlayers: true, startAt: true, court: { select: { name: true } } },
+    select: {
+      status: true,
+      targetPlayers: true,
+      startAt: true,
+      fullNotifiedAt: true,
+      court: { select: { name: true } },
+    },
   });
   if (g.status !== "RECRUITING" && g.status !== "FULL") return;
   const joined = await tx.groupMember.findMany({
@@ -195,8 +227,13 @@ async function syncGroupStatus(tx: Tx, groupId: string, at: Date) {
   });
   const next = joined.length >= g.targetPlayers ? "FULL" : "RECRUITING";
   if (next === g.status) return;
-  await tx.group.update({ where: { id: groupId }, data: { status: next } });
-  if (next === "FULL") {
+  const firstFull = next === "FULL" && !g.fullNotifiedAt;
+  await tx.group.update({
+    where: { id: groupId },
+    data: { status: next, ...(firstFull ? { fullNotifiedAt: at } : {}) },
+  });
+  // 只在第一次成團時通知；之後有人退出又補滿不再重複
+  if (firstFull) {
     for (const m of joined) {
       await notify(tx, {
         userId: m.userId,
@@ -262,6 +299,16 @@ export async function createGroup(
   if (input.startAt.getTime() > t + GROUP.MAX_DAYS_AHEAD * 24 * HOUR_MS) {
     return fail("TOO_FAR", `最遠只能揪 ${GROUP.MAX_DAYS_AHEAD} 天後的團`, "startAt");
   }
+  return withConflictRetry(
+    () => createInTx(db, input),
+    () => fail("OVERLAP", "剛剛已經送出過了，請到揪團列表確認"),
+  );
+}
+
+function createInTx(
+  db: Db,
+  input: CreateGroupInput & { userId: string; at: Date },
+): Promise<Result<{ groupId: string }, CreateError>> {
   return db.$transaction(async (tx) => {
     const court = await tx.court.findUnique({
       where: { code: input.courtCode },
@@ -305,6 +352,16 @@ export type JoinError =
 
 /** 加入揪團；已滿則加入候補（FR-7.5、7.6）。 */
 export async function joinGroup(
+  db: Db,
+  input: { groupId: string; userId: string; at: Date },
+): Promise<Result<{ status: "JOINED" | "WAITLISTED"; position?: number }, JoinError>> {
+  return withConflictRetry(
+    () => joinInTx(db, input),
+    () => fail("ALREADY", "你已經在這個揪團裡了"),
+  );
+}
+
+function joinInTx(
   db: Db,
   input: { groupId: string; userId: string; at: Date },
 ): Promise<Result<{ status: "JOINED" | "WAITLISTED"; position?: number }, JoinError>> {
@@ -355,7 +412,8 @@ export async function joinGroup(
     if (existing) {
       await tx.groupMember.update({
         where: { id: existing.id },
-        data: { status, joinedAt: input.at, leftAt: null, isLateWithdraw: false },
+        // isLateWithdraw 保留（臨時退出的紀錄不因再加入而消失）
+        data: { status, joinedAt: input.at, leftAt: null },
       });
     } else {
       await tx.groupMember.create({
@@ -388,7 +446,7 @@ export async function joinGroup(
 
 // ── 退出 ─────────────────────────────────────────────────────────
 
-export type LeaveError = "NOT_FOUND" | "NOT_MEMBER" | "STARTED";
+export type LeaveError = "NOT_FOUND" | "NOT_MEMBER" | "STARTED" | "CLOSED";
 
 /**
  * 退出揪團或退出候補（FR-7.5–7.7）：
@@ -410,6 +468,13 @@ export async function leaveGroup(
     LeaveError
   >
 > {
+  return withConflictRetry(
+    () => leaveInTx(db, input),
+    () => fail("NOT_MEMBER", "你不在這個揪團裡"),
+  );
+}
+
+function leaveInTx(db: Db, input: { groupId: string; userId: string; at: Date }) {
   return db.$transaction(async (tx) => {
     const g = await tx.group.findUnique({
       where: { id: input.groupId },
@@ -427,9 +492,10 @@ export async function leaveGroup(
       where: { groupId_userId: { groupId: g.id, userId: input.userId } },
       select: { id: true, status: true },
     });
-    if (!member || member.status === "LEFT" || (g.status !== "RECRUITING" && g.status !== "FULL")) {
-      return fail("NOT_MEMBER", "你不在這個揪團裡");
+    if (g.status !== "RECRUITING" && g.status !== "FULL") {
+      return fail("CLOSED", "這個揪團已經取消或結束了");
     }
+    if (!member || member.status === "LEFT") return fail("NOT_MEMBER", "你不在這個揪團裡");
     const t = input.at.getTime();
     const start = g.startAt.getTime();
     const wasJoined = member.status === "JOINED";
@@ -528,7 +594,7 @@ async function cancelInTx(tx: Tx, groupId: string, at: Date, reason: string) {
   // Phase 7：取消時釋出保留球
 }
 
-export type OrganizerError = "NOT_FOUND" | "NOT_ORGANIZER" | "CLOSED";
+export type OrganizerError = "NOT_FOUND" | "NOT_ORGANIZER" | "CLOSED" | "STARTED";
 
 export async function cancelGroup(
   db: Db,
@@ -550,16 +616,17 @@ export async function cancelGroup(
 
 export async function updateGroupNote(
   db: Db,
-  input: { groupId: string; userId: string; note: string },
+  input: { groupId: string; userId: string; note: string; at: Date },
 ): Promise<Result<object, OrganizerError>> {
   const g = await db.group.findUnique({
     where: { id: input.groupId },
-    select: { organizerId: true, status: true },
+    select: { organizerId: true, status: true, startAt: true },
   });
   if (!g) return fail("NOT_FOUND", "找不到這個揪團");
   if (g.organizerId !== input.userId) return fail("NOT_ORGANIZER", "只有發起人可以編輯備註");
   if (g.status !== "RECRUITING" && g.status !== "FULL")
     return fail("CLOSED", "這個揪團已經取消或結束了");
+  if (g.startAt.getTime() <= input.at.getTime()) return fail("STARTED", "已經開打了，不能再改備註");
   await db.group.update({ where: { id: input.groupId }, data: { note: input.note } });
   return { ok: true as const };
 }

@@ -279,12 +279,15 @@ describe("發起人（FR-7.7、T-G5）", () => {
     const { groupId, organizer } = await setup(4);
     const b = await createTestUser(prisma, T0);
     await joinGroup(prisma, { groupId, userId: b.id, at: T0 });
-    expect(await updateGroupNote(prisma, { groupId, userId: b.id, note: "x" })).toMatchObject({
+    expect(
+      await updateGroupNote(prisma, { groupId, userId: b.id, note: "x", at: T0 }),
+    ).toMatchObject({
       ok: false,
       error: "NOT_ORGANIZER",
     });
     expect(
-      (await updateGroupNote(prisma, { groupId, userId: organizer.id, note: "改時間了" })).ok,
+      (await updateGroupNote(prisma, { groupId, userId: organizer.id, note: "改時間了", at: T0 }))
+        .ok,
     ).toBe(true);
     expect(await cancelGroup(prisma, { groupId, userId: b.id, at: T0 })).toMatchObject({
       ok: false,
@@ -324,5 +327,51 @@ describe("揪團列表篩選（FR-7.2）", () => {
     expect(await f({ date: "2026-12-02" })).toHaveLength(0);
     // 不合法的參數忽略
     expect(await f({ level: "<script>", court: "x", date: "bad" })).toHaveLength(1);
+  });
+});
+
+describe("Phase 6 code review 回歸測試", () => {
+  beforeEach(() => clearDatabase(prisma));
+
+  it("同時搶最後一個名額：不會出錯，一人加入、一人候補", async () => {
+    const { groupId } = await setup(2);
+    const [a, b] = [await createTestUser(prisma, T0), await createTestUser(prisma, T0)];
+    const results = await Promise.all([
+      joinGroup(prisma, { groupId, userId: a.id, at: T0 }),
+      joinGroup(prisma, { groupId, userId: b.id, at: T0 }),
+    ]);
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect(results.map((r) => r.ok && r.status).sort()).toEqual(["JOINED", "WAITLISTED"]);
+    expect(await prisma.groupMember.count({ where: { groupId, status: "JOINED" } })).toBe(2);
+  });
+
+  it("成團通知只發一次：退出後又補滿不重複", async () => {
+    const { groupId } = await setup(2);
+    const [a, b] = [await createTestUser(prisma, T0), await createTestUser(prisma, T0)];
+    await joinGroup(prisma, { groupId, userId: a.id, at: T0 });
+    await leaveGroup(prisma, { groupId, userId: a.id, at: at(MIN) });
+    await joinGroup(prisma, { groupId, userId: b.id, at: at(2 * MIN) });
+    expect(await status(groupId)).toBe("FULL");
+    // 第一次成團 2 人收到；之後補滿不再通知
+    expect(await prisma.notification.count({ where: { type: "GROUP_FULL" } })).toBe(2);
+  });
+
+  it("已取消的團退出 → CLOSED；開打後不能改備註；再加入保留臨時退出紀錄", async () => {
+    const { groupId, organizer } = await setup(4, HOUR);
+    const u = await createTestUser(prisma, T0);
+    await joinGroup(prisma, { groupId, userId: u.id, at: T0 });
+    await leaveGroup(prisma, { groupId, userId: u.id, at: at(MIN) }); // 開打前 59 分 → 臨時退出
+    await joinGroup(prisma, { groupId, userId: u.id, at: at(2 * MIN) });
+    const row = await prisma.groupMember.findFirstOrThrow({ where: { groupId, userId: u.id } });
+    expect(row).toMatchObject({ status: "JOINED", isLateWithdraw: true });
+
+    expect(
+      await updateGroupNote(prisma, { groupId, userId: organizer.id, note: "x", at: at(HOUR) }),
+    ).toMatchObject({ ok: false, error: "STARTED" });
+    await cancelGroup(prisma, { groupId, userId: organizer.id, at: at(3 * MIN) });
+    expect(await leaveGroup(prisma, { groupId, userId: u.id, at: at(4 * MIN) })).toMatchObject({
+      ok: false,
+      error: "CLOSED",
+    });
   });
 });

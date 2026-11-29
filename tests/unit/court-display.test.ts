@@ -123,3 +123,13 @@ describe("跨日時間顯示", () => {
     expect(formatTimeFrom(new Date("2026-12-02T00:16:00+08:00"), ref)).toBe("12/2（三）00:16");
   });
 });
+
+describe("不存在的日期一律拒絕", () => {
+  it("2/30、2/31 等日期不會被進位到下個月", async () => {
+    const { parseTaipeiLocal, taipeiDayRange } = await import("@/lib/format");
+    expect(parseTaipeiLocal("2026-02-30T19:00")).toBeNull();
+    expect(parseTaipeiLocal("2026-04-31T08:00")).toBeNull();
+    expect(parseTaipeiLocal("2026-12-01T19:30")?.toISOString()).toBe("2026-12-01T11:30:00.000Z");
+    expect(taipeiDayRange(new Date(), "2026-02-31")).toBeNull();
+  });
+});

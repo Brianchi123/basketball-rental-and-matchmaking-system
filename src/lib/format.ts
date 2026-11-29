@@ -66,6 +66,9 @@ export function taipeiDayRange(ref: Date, day?: string): { start: Date; end: Dat
   }
   const start = new Date(Date.UTC(y, m - 1, d) - TAIPEI_OFFSET_MS);
   if (Number.isNaN(start.getTime())) return null;
+  // 2026-02-31 之類不存在的日期會被 Date.UTC 進位到下個月：直接拒絕
+  const check = taipeiParts(start);
+  if (check.y !== y || check.m !== m || check.d !== d) return null;
   return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
 }
 
@@ -88,5 +91,9 @@ export function parseTaipeiLocal(value: string): Date | null {
   const [y, mo, d, h, mi] = m.slice(1).map(Number);
   if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return null;
   const t = Date.UTC(y, mo - 1, d, h, mi) - TAIPEI_OFFSET_MS;
-  return Number.isNaN(t) ? null : new Date(t);
+  if (Number.isNaN(t)) return null;
+  // 不存在的日期（例如 2/30）會被進位到下個月：直接拒絕
+  const check = taipeiParts(new Date(t));
+  if (check.y !== y || check.m !== mo || check.d !== d) return null;
+  return new Date(t);
 }

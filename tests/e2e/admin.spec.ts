@@ -16,15 +16,16 @@ async function token(kiosk: Page, notThis?: string) {
   return (await img.getAttribute("data-token"))!;
 }
 
-async function borrow(phone: Page, kiosk: Page) {
-  const t = await token(kiosk);
+/** notThis：剛用掉的 token（Kiosk 最多 2 秒才換新 QR，避免拿到已使用的碼） */
+async function borrow(phone: Page, kiosk: Page, notThis?: string) {
+  const t = await token(kiosk, notThis);
   await phone.goto(`/k/${t}`);
   await phone.getByRole("button", { name: "確認借球" }).click();
   await expect(phone.getByText(/第 \d 格已開啟，請取球/)).toBeVisible();
   return t;
 }
 
-async function returnAndPay(phone: Page, kiosk: Page, previous: string) {
+async function returnAndPay(phone: Page, kiosk: Page, previous: string): Promise<string> {
   const t = await token(kiosk, previous);
   await phone.goto(`/k/${t}`);
   await phone.getByText("正常", { exact: true }).click();
@@ -32,6 +33,7 @@ async function returnAndPay(phone: Page, kiosk: Page, previous: string) {
   await expect(phone).toHaveURL(/\/pay\//, { timeout: 20_000 });
   await phone.getByRole("button", { name: "模擬付款成功" }).click();
   await expect(phone.getByRole("heading", { name: /付款完成/ })).toBeVisible();
+  return t;
 }
 
 /**
@@ -63,20 +65,20 @@ test.describe("信用制度＋排程＋管理後台（Phase 5）", () => {
       // 第一次：借約 4 小時（逾期 31–60 分鐘 → 2 個單位 → −10）
       await borrow(page, kiosk.page);
       let stale = await warp(admin, 235, kiosk.page);
-      await returnAndPay(page, kiosk.page, stale);
+      let used = await returnAndPay(page, kiosk.page, stale);
       await page.goto("/me");
       await expect(page.getByRole("definition").filter({ hasText: /^60警示$/ })).toBeVisible();
 
       // 第二次：再逾期 → 50 停權
-      await borrow(page, kiosk.page);
+      await borrow(page, kiosk.page, used);
       stale = await warp(admin, 235, kiosk.page);
-      await returnAndPay(page, kiosk.page, stale);
+      used = await returnAndPay(page, kiosk.page, stale);
       await page.goto("/me");
       await expect(page.getByRole("definition").filter({ hasText: /^50停權$/ })).toBeVisible();
       await expect(page.getByText(/暫時不能借球/).first()).toBeVisible();
 
       // 借球被拒並顯示原因
-      await page.goto(`/k/${await token(kiosk.page, stale)}`);
+      await page.goto(`/k/${await token(kiosk.page, used)}`);
       await expect(page.getByRole("heading", { name: "現在不能借球" })).toBeVisible();
       await expect(page.getByText(/信用分數 50，低於 60 暫時不能借球/)).toBeVisible();
 
@@ -108,11 +110,11 @@ test.describe("信用制度＋排程＋管理後台（Phase 5）", () => {
       // 上一位借用者（籃板王）正常借還 1 號格的球
       await login(prev, "player5@demo.test");
       const t1 = await borrow(prev, kiosk.page);
-      await returnAndPay(prev, kiosk.page, t1);
+      const used = await returnAndPay(prev, kiosk.page, t1);
 
       // 週末球友借到同一顆球，馬上回報有問題
       await login(page, "player6@demo.test");
-      const t2 = await borrow(page, kiosk.page);
+      const t2 = await borrow(page, kiosk.page, used);
       await page.getByRole("button", { name: "這顆球有問題" }).click();
       await page.getByText("破損", { exact: true }).click();
       await page.getByRole("button", { name: "送出回報" }).click();

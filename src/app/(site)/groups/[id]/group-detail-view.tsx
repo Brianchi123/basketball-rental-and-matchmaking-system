@@ -1,6 +1,15 @@
 "use client";
 
-import { ChevronLeft, CircleCheck, Crown, MapPin, Pencil, ShieldCheck, Timer } from "lucide-react";
+import {
+  ChevronLeft,
+  CircleCheck,
+  Crown,
+  MapPin,
+  Pencil,
+  Share2,
+  ShieldCheck,
+  Timer,
+} from "lucide-react";
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import useSWR from "swr";
@@ -55,7 +64,7 @@ export function GroupDetailView({
   const [noteState, noteAction] = useActionState(updateNoteAction, initialFormState);
   const [message, setMessage] = useState<FormState>(
     justCreated
-      ? { status: "success", message: "揪團建立好了！把這頁分享給球友吧。" }
+      ? { status: "success", message: "揪團建立好了！按「分享給球友」傳給大家吧。" }
       : initialFormState,
   );
   const [confirm, setConfirm] = useState<"leave" | "cancel" | null>(null);
@@ -104,6 +113,7 @@ export function GroupDetailView({
           <MapPin className="size-4" aria-hidden />
           {g.court.name}
         </Link>
+        {active && <ShareButton title={`${g.court.name} ${formatDateTime(start)} 揪團`} />}
       </header>
 
       <FormMessage state={message} />
@@ -114,28 +124,28 @@ export function GroupDetailView({
           target={g.targetPlayers}
           waitlist={g.waitlist.length}
         />
-        {me.memberStatus === "JOINED" && (
+        {active && me.memberStatus === "JOINED" && (
           <p className="flex items-center gap-1.5 text-[15px] text-[oklch(0.36_0.1_152)]">
             <CircleCheck className="size-4" aria-hidden />
             你已加入{me.isOrganizer && "（發起人）"}
           </p>
         )}
-        {me.memberStatus === "WAITLISTED" && (
+        {active && me.memberStatus === "WAITLISTED" && (
           <p className="text-[15px]">
             你在候補第 {me.waitlistPosition} 位，有人退出會自動遞補並通知你。
           </p>
         )}
 
         {!active ? (
-          <p className="text-muted-foreground text-[15px]">
-            這個揪團{g.status === "CANCELLED" ? "已取消" : "已結束"}。
+          <p className="bg-muted text-muted-foreground rounded-lg px-3 py-2.5 text-[15px] font-medium">
+            這個揪團{g.status === "CANCELLED" ? "已取消" : "已結束"}，不能再加入或退出。
           </p>
         ) : !loggedIn ? (
           <Link
             href={`/login?next=${encodeURIComponent(`/groups/${g.id}`)}`}
             className={buttonVariants({ size: "lg", className: "w-full" })}
           >
-            登入後加入
+            {g.status === "FULL" ? `登入後加入候補（目前 ${g.waitlist.length} 人）` : "登入後加入"}
           </Link>
         ) : me.memberStatus === null ? (
           g.canJoin ? (
@@ -163,13 +173,17 @@ export function GroupDetailView({
             <p className="text-[15px] text-amber-950">
               {me.memberStatus === "WAITLISTED"
                 ? "確定退出候補？"
-                : g.lateWithdrawNow
-                  ? `開打前 ${GROUP.LATE_WITHDRAW_HOURS} 小時內退出會記一次「臨時退出」（不扣信用分）。確定退出？`
-                  : me.isOrganizer && g.members.length === 1
-                    ? "你是唯一的成員，退出後揪團會取消。確定退出？"
-                    : me.isOrganizer
-                      ? "你是發起人，退出後由最早加入的成員接任。確定退出？"
-                      : "確定退出這個揪團？"}
+                : [
+                    g.lateWithdrawNow &&
+                      `開打前 ${GROUP.LATE_WITHDRAW_HOURS} 小時內退出會記一次「臨時退出」（不扣信用分）。`,
+                    me.isOrganizer &&
+                      (g.members.length === 1
+                        ? "你是唯一的成員，退出後揪團會取消。"
+                        : "你是發起人，退出後由最早加入的成員接任。"),
+                    "確定退出？",
+                  ]
+                    .filter(Boolean)
+                    .join("")}
             </p>
             <div className="grid grid-cols-2 gap-2">
               <Button
@@ -181,7 +195,9 @@ export function GroupDetailView({
               >
                 再想想
               </Button>
-              <SubmitButton pendingText="退出中…">確定退出</SubmitButton>
+              <SubmitButton pendingText="退出中…" variant="destructive">
+                確定退出
+              </SubmitButton>
             </div>
           </form>
         ) : (
@@ -198,7 +214,7 @@ export function GroupDetailView({
         )}
       </section>
 
-      {g.wantReserve && (
+      {g.wantReserve && (active || g.reservation) && (
         <section
           aria-labelledby="reserve-title"
           className="grid gap-1 rounded-xl bg-sky-50 px-4 py-3 text-sky-950 ring-1 ring-sky-700/15"
@@ -220,7 +236,7 @@ export function GroupDetailView({
           <h2 id="note-title" className="font-semibold">
             備註
           </h2>
-          {me.isOrganizer && active && !editingNote && (
+          {me.isOrganizer && active && !g.started && !editingNote && (
             <Button variant="ghost" onClick={() => setEditingNote(true)}>
               <Pencil aria-hidden />
               編輯
@@ -269,6 +285,7 @@ export function GroupDetailView({
             <li key={u.id} className="flex min-h-12 items-center gap-2 px-4 py-2">
               <span className="font-medium break-all">{u.nickname}</span>
               {u.isNccuVerified && <NccuBadge />}
+              {me.id === u.id && <YouTag />}
               {g.organizer?.id === u.id && (
                 <span className="text-muted-foreground ml-auto flex items-center gap-1 text-sm">
                   <Crown className="size-3.5" aria-hidden />
@@ -277,14 +294,17 @@ export function GroupDetailView({
               )}
             </li>
           ))}
-          {Array.from({ length: Math.max(0, g.targetPlayers - g.members.length) }, (_, i) => (
-            <li
-              key={`open-${i}`}
-              className="text-muted-foreground flex min-h-12 items-center px-4 py-2 text-[15px]"
-            >
-              空位
-            </li>
-          ))}
+          {Array.from(
+            { length: active ? Math.max(0, g.targetPlayers - g.members.length) : 0 },
+            (_, i) => (
+              <li
+                key={`open-${i}`}
+                className="text-muted-foreground flex min-h-12 items-center px-4 py-2 text-[15px]"
+              >
+                空位
+              </li>
+            ),
+          )}
         </ul>
       </section>
 
@@ -300,6 +320,7 @@ export function GroupDetailView({
                 <span className="tabular text-muted-foreground w-6">{i + 1}.</span>
                 <span className="break-all">{u.nickname}</span>
                 {u.isNccuVerified && <NccuBadge />}
+                {me.id === u.id && <YouTag />}
               </li>
             ))}
           </ol>
@@ -325,7 +346,9 @@ export function GroupDetailView({
                 >
                   不取消
                 </Button>
-                <SubmitButton pendingText="取消中…">確定取消揪團</SubmitButton>
+                <SubmitButton pendingText="取消中…" variant="destructive">
+                  確定取消揪團
+                </SubmitButton>
               </div>
             </form>
           ) : (
@@ -340,10 +363,48 @@ export function GroupDetailView({
         </section>
       )}
 
-      <p className="text-muted-foreground flex items-center gap-1.5 text-sm">
-        <Timer className="size-4" aria-hidden />
-        開打前 {GROUP.LATE_WITHDRAW_HOURS} 小時內退出會記一次臨時退出，不扣信用分。
-      </p>
+      {active && loggedIn && (
+        <p className="text-muted-foreground flex items-center gap-1.5 text-sm">
+          <Timer className="size-4" aria-hidden />
+          開打前 {GROUP.LATE_WITHDRAW_HOURS} 小時內退出會記一次臨時退出，不扣信用分。
+        </p>
+      )}
     </div>
+  );
+}
+
+function YouTag() {
+  return (
+    <span className="bg-foreground text-background rounded px-1.5 text-xs font-medium">你</span>
+  );
+}
+
+/** 分享揪團：手機用系統分享選單（可傳到 LINE），不支援時複製連結。 */
+function ShareButton({ title }: { title: string }) {
+  const [copied, setCopied] = useState(false);
+  const share = async () => {
+    const url = window.location.href.replace(/\?.*$/, "");
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, text: `${title}，一起來打球！`, url });
+        return;
+      } catch {
+        // 使用者取消分享：不做事
+        return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2500);
+    } catch {
+      window.prompt("複製這個連結分享給球友", url);
+    }
+  };
+  return (
+    <Button variant="outline" onClick={share} className="w-fit" aria-live="polite">
+      <Share2 aria-hidden />
+      {copied ? "已複製連結" : "分享給球友"}
+    </Button>
   );
 }

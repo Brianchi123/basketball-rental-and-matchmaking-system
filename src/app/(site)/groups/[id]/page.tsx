@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { now } from "@/lib/clock";
+import { ensureClockSynced } from "@/lib/clock-sync";
 import { formatDateTime } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { getGroupDetail } from "@/server/services/group";
@@ -14,6 +15,7 @@ export async function generateMetadata({
 }: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
+  await ensureClockSynced();
   const g = await getGroupDetail(prisma, (await params).id, null, now());
   return { title: g ? `${g.court.name} ${formatDateTime(g.startAt)} 揪團` : "找不到揪團" };
 }
@@ -28,6 +30,7 @@ export default async function GroupPage({
 }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const user = await getCurrentUser();
+  await ensureClockSynced();
   const group = await getGroupDetail(prisma, id, user?.id ?? null, now());
   if (!group) notFound();
   return (

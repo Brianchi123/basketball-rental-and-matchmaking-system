@@ -77,7 +77,7 @@ export function SubmitButton({
   children: React.ReactNode;
   pendingText?: string;
   className?: string;
-  variant?: "default" | "outline" | "secondary" | "ghost";
+  variant?: "default" | "outline" | "secondary" | "ghost" | "destructive";
 }) {
   const { pending } = useFormStatus();
   return (

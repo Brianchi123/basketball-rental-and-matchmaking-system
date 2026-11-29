@@ -1,7 +1,7 @@
 "use client";
 
 import { ShieldCheck } from "lucide-react";
-import { useActionState } from "react";
+import { useActionState, useEffect, useRef } from "react";
 import { FormMessage, SubmitButton } from "@/components/forms";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,12 +37,26 @@ export function CreateGroupForm({
   maxStart: string;
 }) {
   const [state, action] = useActionState(createGroupAction, initialFormState);
+  const formRef = useRef<HTMLFormElement>(null);
+  const errorCount = Object.keys(state.fieldErrors ?? {}).length;
+
+  // 送出失敗時把焦點與畫面帶到第一個有問題的欄位（手機上錯誤常在畫面外）
+  useEffect(() => {
+    if (state.status !== "error") return;
+    const first = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (first) {
+      first.focus({ preventScroll: true });
+      first.scrollIntoView({ block: "center", behavior: "smooth" });
+    } else {
+      formRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+  }, [state]);
   const v = state.values;
   const invalid = (n: string) =>
     state.fieldErrors?.[n] ? { "aria-invalid": true, "aria-describedby": `${n}-error` } : {};
 
   return (
-    <form action={action} className="mt-6 grid gap-5" noValidate>
+    <form ref={formRef} action={action} className="mt-6 grid gap-5" noValidate>
       <FormMessage state={state} />
 
       <div className="grid gap-1.5">
@@ -183,6 +197,12 @@ export function CreateGroupForm({
           </span>
         </span>
       </label>
+
+      {errorCount > 0 && (
+        <p role="alert" className="text-destructive text-sm">
+          有 {errorCount} 個欄位需要修正，請看上方標紅的地方。
+        </p>
+      )}
 
       <SubmitButton pendingText="建立中…" className="w-full">
         發起揪團

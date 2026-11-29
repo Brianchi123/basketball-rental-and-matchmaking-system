@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { GROUP } from "@/config/rules";
 import { type FormState, formValues, zodFieldErrors } from "@/lib/action-state";
 import { getCurrentUser } from "@/lib/auth";
 import { now } from "@/lib/clock";
@@ -88,7 +89,7 @@ export async function leaveGroupAction(_prev: FormState, formData: FormData): Pr
     message: r.cancelled
       ? "你退出後沒有其他成員，揪團已取消。"
       : r.lateWithdraw
-        ? "已退出（開打前 2 小時內退出，記一次臨時退出，不扣信用分）。"
+        ? `已退出（開打前 ${GROUP.LATE_WITHDRAW_HOURS} 小時內退出，記一次臨時退出，不扣信用分）。`
         : "已退出。",
   };
 }
@@ -112,10 +113,12 @@ export async function updateNoteAction(_prev: FormState, formData: FormData): Pr
   const parsed = noteSchema.safeParse({ note: formData.get("note") ?? "" });
   if (!id.success) return { status: "error", message: "找不到這個揪團" };
   if (!parsed.success) return { status: "error", fieldErrors: zodFieldErrors(parsed.error) };
+  await ensureClockSynced();
   const r = await updateGroupNote(prisma, {
     groupId: id.data,
     userId: user.id,
     note: parsed.data.note,
+    at: now(),
   });
   if (!r.ok) return { status: "error", message: r.message };
   refresh(id.data);

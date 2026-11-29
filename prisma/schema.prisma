@@ -284,6 +284,8 @@ model Group {
   /// RECRUITING | FULL | CANCELLED | ENDED
   status             String
   autoReserveTriedAt DateTime?
+  /// 第一次成團通知的時間（之後人數掉下又補滿不再重複通知）
+  fullNotifiedAt     DateTime?
   rainNotifiedAt     DateTime?
   cancelledAt        DateTime?
   endedAt            DateTime?

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { GROUP } from "@/config/rules";
 import { requireUser } from "@/lib/auth";
 import { now } from "@/lib/clock";
+import { ensureClockSynced } from "@/lib/clock-sync";
 import { toTaipeiLocalInput } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { listCourtSummaries } from "@/server/services/court";
@@ -20,6 +21,7 @@ export default async function NewGroupPage({
 }) {
   const sp = await searchParams;
   await requireUser(`/groups/new${sp.court ? `?court=${encodeURIComponent(sp.court)}` : ""}`);
+  await ensureClockSynced();
   const at = now();
   const courts = await listCourtSummaries(prisma, at);
   // 預設：下一個整點或半點（至少 30 分鐘後）
