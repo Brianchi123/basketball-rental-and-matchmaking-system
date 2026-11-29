@@ -1,17 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
-// 中文字由系統字型（PingFang TC／Noto Sans TC 等）補上。
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+// 字型一律用系統字型（見 globals.css 的 --font-sans）：不需連網下載，
+// demo 現場網路不穩也能正常顯示；中文本來就是用系統字型。
 
 export const metadata: Metadata = {
   title: {
@@ -34,7 +25,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="zh-Hant-TW" className={`${geistSans.variable} ${geistMono.variable}`}>
+    <html lang="zh-Hant-TW">
       <body className="min-h-dvh antialiased">{children}</body>
     </html>
   );
