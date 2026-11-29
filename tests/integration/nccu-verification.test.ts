@@ -93,9 +93,10 @@ describe("政大驗證（FR-1.3、T-A1）", () => {
     expect(correct).toMatchObject({ ok: false, error: "LOCKED" });
     expect(await getPendingVerification(prisma, userId, AT)).toBeNull();
 
-    // 重新申請後可用新驗證碼完成
-    await request();
-    const r = await verifyNccuCode(prisma, { userId, code: codeFrom(mailer), at: AT });
+    // 重新申請後可用新驗證碼完成（冷卻時間過後）
+    const later = new Date(AT.getTime() + ACCOUNT.VERIFY_CODE_RESEND_COOLDOWN_SEC * 1000);
+    await request(NCCU, later);
+    const r = await verifyNccuCode(prisma, { userId, code: codeFrom(mailer), at: later });
     expect(r.ok).toBe(true);
   });
 
@@ -181,5 +182,14 @@ describe("政大驗證（FR-1.3、T-A1）", () => {
     const u = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
     expect(u.points).toBe(POINTS.NCCU_VERIFIED);
     expect(await prisma.pointTransaction.count({ where: { userId } })).toBe(1);
+  });
+
+  it("冷卻時間內不能重寄驗證碼", async () => {
+    await request();
+    const soon = new Date(AT.getTime() + 10_000);
+    expect(await request(NCCU, soon)).toMatchObject({ ok: false, error: "TOO_SOON" });
+    expect(mailer.sent).toHaveLength(1);
+    const later = new Date(AT.getTime() + ACCOUNT.VERIFY_CODE_RESEND_COOLDOWN_SEC * 1000);
+    expect((await request(NCCU, later)).ok).toBe(true);
   });
 });

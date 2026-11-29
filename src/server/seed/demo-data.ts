@@ -18,18 +18,18 @@ export { DEMO_ACCOUNTS, DEMO_PASSWORD, type DemoAccountKey };
 /** spec.md §10 指定的 demo 信用分數 */
 export const DEMO_CREDIT = { warn: 70, suspended: 50 } as const;
 
-/** 示意座標：政大周邊約 2 公里內（之後可替換為真實場地）。 */
-const COURT_COORDS: Array<[number, number]> = [
-  [24.9879, 121.5763],
-  [24.9858, 121.5795],
-  [24.9905, 121.5742],
-  [24.9832, 121.5728],
-  [24.9921, 121.581],
-  [24.981, 121.5832],
-  [24.9952, 121.5701],
-  [24.9787, 121.5765],
-  [24.9893, 121.5876],
-  [24.9845, 121.5652],
+/** 政大旁河堤 10 個籃球場（代號 C01–C10 依序對應 A1–A10）。 */
+const COURTS: Array<{ name: string; lat: number; lng: number }> = [
+  { name: "河堤籃球場 A1", lat: 24.995368, lng: 121.573929 },
+  { name: "河堤籃球場 A2", lat: 24.995483, lng: 121.573791 },
+  { name: "河堤籃球場 A3", lat: 24.99331, lng: 121.571704 },
+  { name: "河堤籃球場 A4", lat: 24.99296, lng: 121.571621 },
+  { name: "河堤籃球場 A5", lat: 24.989651, lng: 121.571112 },
+  { name: "河堤籃球場 A6", lat: 24.988674, lng: 121.572361 },
+  { name: "河堤籃球場 A7", lat: 24.986336, lng: 121.571815 },
+  { name: "河堤籃球場 A8", lat: 24.985903, lng: 121.572849 },
+  { name: "河堤籃球場 A9", lat: 24.985551, lng: 121.572842 },
+  { name: "河堤籃球場 A10", lat: 24.983418, lng: 121.571091 },
 ];
 const BALLS_PER_COURT = 6;
 
@@ -155,18 +155,18 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
   const courts: SeedResult["courts"] = [];
   const courtIds: Record<string, string> = {};
   const ballIds: Record<string, string> = {};
-  for (let i = 0; i < COURT_COORDS.length; i++) {
+  for (let i = 0; i < COURTS.length; i++) {
     const n = String(i + 1).padStart(2, "0");
     const code = `C${n}`;
-    const [lat, lng] = COURT_COORDS[i];
+    const { name, lat, lng } = COURTS[i];
     const kioskKey = randomBytes(16).toString("base64url");
     const court = await db.court.create({
       data: {
         code,
-        name: `球場 ${n}`,
+        name,
         lat,
         lng,
-        address: `政大周邊示意地點 ${n}`,
+        address: "政大旁河堤",
         kioskKey,
         lockerSlots: BALLS_PER_COURT,
       },

@@ -147,6 +147,12 @@ export const ACCOUNT = {
   VERIFY_CODE_LENGTH: 6,
   VERIFY_CODE_VALID_MIN: 10,
   VERIFY_CODE_MAX_ATTEMPTS: 5,
+  /** 重新寄送驗證碼的冷卻時間（秒） */
+  VERIFY_CODE_RESEND_COOLDOWN_SEC: 60,
+  /** 連續登入失敗幾次鎖定帳號（spec 未規定，安全審查後加入） */
+  LOGIN_MAX_FAILURES: 5,
+  /** 登入鎖定分鐘數 */
+  LOGIN_LOCK_MIN: 15,
 } as const;
 
 // ── FR-2 / FR-9 地圖、人潮 ──────────────────────────────────────
@@ -161,8 +167,8 @@ export const CROWD_LEVEL_LABELS: Record<CrowdLevel, string> = {
 };
 
 export const MAP = {
-  /** 地圖中心（政大周邊） */
-  CENTER: { lat: 24.987, lng: 121.577 },
+  /** 地圖中心（政大旁河堤 10 個球場的中心點） */
+  CENTER: { lat: 24.9897, lng: 121.5723 },
   /** 可借球數 ≥ 此值顯示綠色 */
   GREEN_MIN_AVAILABLE: 3,
   /** 可借球數 ≥ 此值顯示黃色（否則紅色） */

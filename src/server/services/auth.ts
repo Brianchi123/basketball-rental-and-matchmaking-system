@@ -65,20 +65,57 @@ export async function registerUser(
 // 帳號不存在時仍跑一次 bcrypt，避免從回應時間判斷帳號是否存在。
 const DUMMY_HASH = "$2b$10$zJG4roXKP0GoxRnkyEgAUOOS6k/IjOE3WFfUK6gzo6YDCAQhHkxeu";
 
+export type LoginError = "INVALID" | "LOCKED";
+
+/**
+ * 驗證帳密。連續失敗 ACCOUNT.LOGIN_MAX_FAILURES 次鎖定 ACCOUNT.LOGIN_LOCK_MIN 分鐘；
+ * 鎖定期間即使密碼正確也拒絕，成功登入後失敗次數歸零。
+ */
 export async function authenticateUser(
   db: Db,
   email: string,
   password: string,
-): Promise<SessionUser | null> {
+  at: Date,
+): Promise<Result<{ user: SessionUser }, LoginError>> {
   const user = await db.user.findUnique({
     where: { email },
-    select: { ...sessionUserSelect, passwordHash: true },
+    select: { ...sessionUserSelect, passwordHash: true, loginLockedUntil: true },
   });
   const ok = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
-  if (!user || !ok) return null;
-  const { passwordHash: _omit, ...rest } = user;
-  void _omit;
-  return rest;
+  const invalid = fail("INVALID", "email 或密碼不對，再檢查一下");
+  if (!user) return invalid;
+
+  if (user.loginLockedUntil && user.loginLockedUntil.getTime() > at.getTime()) {
+    return lockedResult(user.loginLockedUntil, at);
+  }
+  if (!ok) {
+    const { failedLoginCount } = await db.user.update({
+      where: { id: user.id },
+      data: { failedLoginCount: { increment: 1 } },
+      select: { failedLoginCount: true },
+    });
+    if (failedLoginCount >= ACCOUNT.LOGIN_MAX_FAILURES) {
+      const until = new Date(at.getTime() + ACCOUNT.LOGIN_LOCK_MIN * 60_000);
+      await db.user.update({
+        where: { id: user.id },
+        data: { failedLoginCount: 0, loginLockedUntil: until },
+      });
+      return lockedResult(until, at);
+    }
+    return invalid;
+  }
+
+  await db.user.update({
+    where: { id: user.id },
+    data: { failedLoginCount: 0, loginLockedUntil: null },
+  });
+  const { id, email: e, nickname, role, isNccuVerified } = user;
+  return { ok: true, user: { id, email: e, nickname, role, isNccuVerified } };
+}
+
+function lockedResult(until: Date, at: Date) {
+  const minutes = Math.max(1, Math.ceil((until.getTime() - at.getTime()) / 60_000));
+  return fail("LOCKED" as const, `密碼錯太多次，帳號先鎖 ${minutes} 分鐘，稍後再試`);
 }
 
 // ── Session ──────────────────────────────────────────────────────

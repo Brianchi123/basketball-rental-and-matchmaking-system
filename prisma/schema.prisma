@@ -30,6 +30,9 @@ model User {
   lateWithdrawCount      Int       @default(0)
   reservationNoShowCount Int       @default(0)
   reserveBannedUntil     DateTime?
+  /// 連續登入失敗次數（成功或鎖定後歸零）
+  failedLoginCount       Int       @default(0)
+  loginLockedUntil       DateTime?
   createdAt              DateTime
 
   sessions               Session[]

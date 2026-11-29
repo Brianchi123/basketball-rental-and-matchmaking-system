@@ -72,16 +72,55 @@ describe("登入與 session（FR-1.2）", () => {
   });
 
   it("正確密碼登入成功、錯誤密碼或不存在帳號失敗", async () => {
-    expect(await authenticateUser(prisma, input.email, input.password)).toMatchObject({
-      nickname: input.nickname,
+    expect(await authenticateUser(prisma, input.email, input.password, AT)).toMatchObject({
+      ok: true,
+      user: { nickname: input.nickname },
     });
-    expect(await authenticateUser(prisma, input.email, "wrong-password")).toBeNull();
-    expect(await authenticateUser(prisma, "nobody@example.com", input.password)).toBeNull();
+    expect(await authenticateUser(prisma, input.email, "wrong-password", AT)).toMatchObject({
+      ok: false,
+      error: "INVALID",
+    });
+    expect(await authenticateUser(prisma, "nobody@example.com", input.password, AT)).toMatchObject({
+      ok: false,
+      error: "INVALID",
+    });
   });
 
-  it("登入結果不含密碼雜湊", async () => {
-    const u = await authenticateUser(prisma, input.email, input.password);
-    expect(u).not.toHaveProperty("passwordHash");
+  it("登入結果不含密碼雜湊與鎖定欄位", async () => {
+    const r = await authenticateUser(prisma, input.email, input.password, AT);
+    if (!r.ok) throw new Error("應登入成功");
+    expect(Object.keys(r.user).sort()).toEqual(
+      ["email", "id", "isNccuVerified", "nickname", "role"].sort(),
+    );
+  });
+
+  it(`連續錯 ${ACCOUNT.LOGIN_MAX_FAILURES} 次鎖定 ${ACCOUNT.LOGIN_LOCK_MIN} 分鐘，期間密碼正確也拒絕`, async () => {
+    for (let i = 1; i < ACCOUNT.LOGIN_MAX_FAILURES; i++) {
+      const r = await authenticateUser(prisma, input.email, "wrong-password", AT);
+      expect(r).toMatchObject({ ok: false, error: "INVALID" });
+    }
+    const last = await authenticateUser(prisma, input.email, "wrong-password", AT);
+    expect(last).toMatchObject({ ok: false, error: "LOCKED" });
+
+    const stillLocked = new Date(AT.getTime() + (ACCOUNT.LOGIN_LOCK_MIN * 60_000 - 1000));
+    expect(await authenticateUser(prisma, input.email, input.password, stillLocked)).toMatchObject({
+      ok: false,
+      error: "LOCKED",
+    });
+
+    const unlocked = new Date(AT.getTime() + ACCOUNT.LOGIN_LOCK_MIN * 60_000);
+    expect(await authenticateUser(prisma, input.email, input.password, unlocked)).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it("登入成功後失敗次數歸零", async () => {
+    for (let i = 1; i < ACCOUNT.LOGIN_MAX_FAILURES; i++) {
+      await authenticateUser(prisma, input.email, "wrong-password", AT);
+    }
+    expect((await authenticateUser(prisma, input.email, input.password, AT)).ok).toBe(true);
+    const r = await authenticateUser(prisma, input.email, "wrong-password", AT);
+    expect(r).toMatchObject({ error: "INVALID" });
   });
 
   it("session 有效 7 天；DB 只存 token 的雜湊", async () => {

@@ -43,11 +43,10 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
   if (!parsed.success) {
     return { status: "error", fieldErrors: zodFieldErrors(parsed.error), values };
   }
-  const user = await authenticateUser(prisma, parsed.data.email, parsed.data.password);
-  if (!user) {
-    return { status: "error", message: "email 或密碼不對，再檢查一下", values };
-  }
-  await startSession(user.id);
+  await ensureClockSynced();
+  const result = await authenticateUser(prisma, parsed.data.email, parsed.data.password, now());
+  if (!result.ok) return { status: "error", message: result.message, values };
+  await startSession(result.user.id);
   redirect(safeNextPath(formData.get("next"), "/"));
 }
 

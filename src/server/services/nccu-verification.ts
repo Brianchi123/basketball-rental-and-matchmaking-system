@@ -27,7 +27,8 @@ function generateCode(): string {
   );
 }
 
-export type RequestError = "ALREADY_VERIFIED" | "NOT_NCCU_EMAIL" | "EMAIL_TAKEN" | "MAIL_FAILED";
+export type RequestError =
+  "ALREADY_VERIFIED" | "NOT_NCCU_EMAIL" | "EMAIL_TAKEN" | "MAIL_FAILED" | "TOO_SOON";
 
 export async function requestNccuVerification(
   db: Db,
@@ -48,6 +49,18 @@ export async function requestNccuVerification(
     select: { id: true },
   });
   if (taken) return fail("EMAIL_TAKEN", "這個政大信箱已經綁定其他帳號", "email");
+
+  // 冷卻時間內不重寄，避免一直換新驗證碼來猜
+  const last = await db.emailVerification.findFirst({
+    where: { userId: input.userId },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  const cooldownMs = ACCOUNT.VERIFY_CODE_RESEND_COOLDOWN_SEC * 1000;
+  if (last && input.at.getTime() - last.createdAt.getTime() < cooldownMs) {
+    const wait = Math.ceil((cooldownMs - (input.at.getTime() - last.createdAt.getTime())) / 1000);
+    return fail("TOO_SOON", `剛寄過了，${wait} 秒後才能再寄`);
+  }
 
   const code = generateCode();
   const expiresAt = new Date(input.at.getTime() + ACCOUNT.VERIFY_CODE_VALID_MIN * MIN_MS);
