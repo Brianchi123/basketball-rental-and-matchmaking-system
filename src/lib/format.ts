@@ -52,3 +52,25 @@ export function formatTimeFrom(d: Date, ref: Date): string {
   const b = taipeiParts(ref);
   return a.y === b.y && a.m === b.m && a.d === b.d ? formatTime(d) : formatDateTime(d);
 }
+
+/** 台北時間某一天的起訖（[start, end)）。day 為 "YYYY-MM-DD"；不給則用 ref 所在那天。 */
+export function taipeiDayRange(ref: Date, day?: string): { start: Date; end: Date } | null {
+  let y: number, m: number, d: number;
+  if (day) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+    if (!match) return null;
+    [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  } else {
+    const p = taipeiParts(ref);
+    [y, m, d] = [p.y, p.m, p.d];
+  }
+  const start = new Date(Date.UTC(y, m - 1, d) - TAIPEI_OFFSET_MS);
+  if (Number.isNaN(start.getTime())) return null;
+  return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
+}
+
+/** "YYYY-MM-DD"（台北） */
+export function taipeiDateKey(d: Date): string {
+  const p = taipeiParts(d);
+  return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
+}

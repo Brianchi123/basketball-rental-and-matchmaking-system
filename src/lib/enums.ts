@@ -50,7 +50,8 @@ export const PAYMENT_TYPE_LABELS: Record<PaymentType, string> = {
 export const PAYMENT_METHODS = ["LINEPAY", "EASYCARD"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
-export const PAYMENT_STATUSES = ["PENDING", "PAID", "FAILED"] as const;
+/** CANCELLED：管理者免除的賠償（FR-6.3 遺失球找回時退還），不算欠款 */
+export const PAYMENT_STATUSES = ["PENDING", "PAID", "FAILED", "CANCELLED"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 /** 視為欠款的付款狀態 */
@@ -73,6 +74,37 @@ export type DamageReportStatus = (typeof DAMAGE_REPORT_STATUSES)[number];
 
 export const DAMAGE_VERDICTS = ["NORMAL_WEAR", "MINOR", "SEVERE", "NO_ISSUE"] as const;
 export type DamageVerdict = (typeof DAMAGE_VERDICTS)[number];
+
+export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
+  PENDING: "待付款",
+  PAID: "已付款",
+  FAILED: "付款失敗",
+  CANCELLED: "已免除",
+};
+
+export const DAMAGE_VERDICT_LABELS: Record<DamageVerdict, string> = {
+  NORMAL_WEAR: "正常耗損（不扣分）",
+  MINOR: "人為輕微損壞",
+  SEVERE: "人為嚴重損壞",
+  NO_ISSUE: "查無損壞",
+};
+
+export const DAMAGE_SOURCE_LABELS: Record<DamageSource, string> = {
+  PRE_BORROW: "借出後回報",
+  RETURN: "還球時回報",
+  ADMIN: "管理者發現",
+};
+
+export const CREDIT_EVENT_REASON_LABELS: Record<CreditEventReason, string> = {
+  ON_TIME: "準時歸還",
+  OVERDUE: "逾期歸還",
+  LOST: "判定遺失",
+  DAMAGE_MINOR: "人為輕微損壞",
+  DAMAGE_SEVERE: "人為嚴重損壞",
+  ADMIN_ADJUST: "管理者調整",
+  AUTO_RESTORE: "停權自動恢復",
+  LOST_RECOVERED: "遺失球尋回",
+};
 
 export const CREDIT_EVENT_REASONS = [
   "ON_TIME",

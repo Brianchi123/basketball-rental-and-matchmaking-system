@@ -206,7 +206,7 @@ model Payment {
   couponId       String?   @unique
   /// LINEPAY | EASYCARD
   method         String?
-  /// PENDING | PAID | FAILED
+  /// PENDING | PAID | FAILED | CANCELLED（管理者免除的賠償）
   status         String
   paidAt         DateTime?
   /// 賠償退還（FR-6.3，模擬）

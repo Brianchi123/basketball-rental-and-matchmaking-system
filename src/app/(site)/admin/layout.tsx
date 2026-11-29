@@ -3,6 +3,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { getCurrentUser, isAdmin } from "@/lib/auth";
+import { isDevToolsEnabled } from "@/lib/env";
+import { prisma } from "@/lib/prisma";
+import { countPendingDamageReports } from "@/server/services/admin";
+import { AdminNav } from "./admin-nav";
 
 export const metadata: Metadata = { title: { default: "管理後台", template: "%s｜管理後台" } };
 
@@ -24,5 +28,15 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       </main>
     );
   }
-  return <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-16">{children}</main>;
+  return (
+    <main className="mx-auto w-full max-w-5xl px-4 pt-4 pb-16">
+      {user && (
+        <AdminNav
+          devTools={isDevToolsEnabled()}
+          pendingDamage={await countPendingDamageReports(prisma)}
+        />
+      )}
+      {children}
+    </main>
+  );
 }

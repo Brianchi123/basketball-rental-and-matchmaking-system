@@ -85,11 +85,13 @@ test.describe("地圖與球場資訊（Phase 3）", () => {
   test("另一位使用者借出一顆球，5 秒內地圖數字減 1（FR-2.4 AC）", async ({ page }) => {
     await page.goto("/");
     const a3 = marker(page, "A3").locator(".court-marker");
-    await expect(a3).toHaveText("6");
+    // 其他測試（例如損壞判定）可能先改過 C03 的球數，所以以目前數字為準
+    await expect(a3).toHaveText(/^\d+$/);
+    const before = Number(await a3.textContent());
     setBallStatus("B-C03-06", "BORROWED");
     try {
       // 最壞情況 = 輪詢間隔 5 秒（spec §3）＋一次請求與重繪的時間
-      await expect(a3).toHaveText("5", { timeout: 7_000 });
+      await expect(a3).toHaveText(String(before - 1), { timeout: 7_000 });
     } finally {
       setBallStatus("B-C03-06", "AVAILABLE");
     }

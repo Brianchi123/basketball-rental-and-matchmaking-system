@@ -27,6 +27,12 @@ const eslintConfig = [
     ],
   },
   {
+    rules: {
+      // 以 _ 開頭的參數代表刻意不用（例如 Server Action 的 prevState）
+      "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_" }],
+    },
+  },
+  {
     // CLAUDE.md：業務判斷的「現在時間」只能來自 src/lib/clock.ts 的 now()。
     files: ["src/**/*.{ts,tsx}"],
     ignores: ["src/lib/clock.ts"],

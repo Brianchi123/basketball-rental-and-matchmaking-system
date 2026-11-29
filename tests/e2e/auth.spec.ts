@@ -57,7 +57,7 @@ test.describe("帳號（Phase 2）", () => {
 
     await page.context().clearCookies();
     await login(page, "admin@demo.test", undefined, "/admin");
-    await expect(page.getByRole("heading", { level: 1, name: "管理後台" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "總覽" })).toBeVisible();
   });
 
   test("停權帳號的個人頁顯示停權說明與欠款", async ({ page }) => {

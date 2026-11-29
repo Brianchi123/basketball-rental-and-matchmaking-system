@@ -40,3 +40,14 @@ export function setClockOffset(ms: number) {
 
 /** clock 快取 TTL（src/config/rules.ts CLOCK.OFFSET_CACHE_TTL_MS）＋餘裕 */
 export const CLOCK_CACHE_WAIT_MS = 5_500;
+
+export function notificationCount(email: string, type: string): number {
+  return withDb((db) => {
+    const row = db
+      .prepare(
+        'SELECT COUNT(*) AS n FROM "Notification" n JOIN "User" u ON u."id" = n."userId" WHERE u."email" = ? AND n."type" = ?',
+      )
+      .get(email, type) as { n: number };
+    return row.n;
+  });
+}
