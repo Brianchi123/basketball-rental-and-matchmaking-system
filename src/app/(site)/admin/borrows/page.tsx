@@ -25,7 +25,7 @@ export default async function AdminBorrowsPage({
   const borrows = await searchBorrows(prisma, { q, date, at: now() });
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <h1 className="text-2xl font-semibold tracking-tight">借用紀錄</h1>
       <form className="flex flex-wrap items-end gap-2" role="search">
         <label className="grid flex-1 gap-1 text-sm">

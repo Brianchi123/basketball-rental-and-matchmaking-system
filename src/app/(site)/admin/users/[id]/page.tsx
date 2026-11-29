@@ -28,7 +28,7 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
   if (!u) notFound();
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <Link
         href="/admin/users"
         className={buttonVariants({ variant: "ghost", className: "-ml-3 w-fit" })}

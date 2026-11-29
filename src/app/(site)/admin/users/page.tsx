@@ -29,7 +29,7 @@ export default async function AdminUsersPage({
   const users = await listUsers(prisma, q);
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <h1 className="text-2xl font-semibold tracking-tight">使用者</h1>
       <form className="flex flex-wrap gap-2" role="search">
         <Input

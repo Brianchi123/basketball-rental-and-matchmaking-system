@@ -44,7 +44,7 @@ export default async function AdminDamagePage({
     : null;
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">損壞判定</h1>
         <p className="text-muted-foreground mt-1 text-sm">

@@ -25,7 +25,7 @@ export default async function AdminHome() {
   const o = await getAdminOverview(prisma, at);
 
   return (
-    <div className="grid gap-8">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-8">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <h1 className="text-2xl font-semibold tracking-tight">總覽</h1>
         <p className="text-muted-foreground text-sm">系統時間 {formatDateTime(at)}</p>

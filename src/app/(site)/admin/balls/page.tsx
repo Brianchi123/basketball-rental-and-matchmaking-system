@@ -35,7 +35,7 @@ export default async function AdminBallsPage({
     "border-input bg-background h-11 rounded-lg border px-3 text-base outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <h1 className="text-2xl font-semibold tracking-tight">球</h1>
       <form className="flex flex-wrap items-end gap-2" role="search">
         <label className="grid gap-1 text-sm">
