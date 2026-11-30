@@ -9,6 +9,7 @@ const TABS: Array<{ href: string; label: string; exact?: boolean; dev?: boolean 
   { href: "/admin/damage", label: "損壞判定" },
   { href: "/admin/borrows", label: "借用紀錄" },
   { href: "/admin/users", label: "使用者" },
+  { href: "/admin/kiosks", label: "置物櫃" },
   { href: "/admin/dev", label: "開發工具", dev: true },
 ];
 

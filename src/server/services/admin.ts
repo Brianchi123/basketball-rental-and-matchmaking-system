@@ -479,3 +479,18 @@ export async function liftSuspension(
     return { ok: true as const, after: r.after };
   });
 }
+
+// ── 置物櫃網址 ────────────────────────────────────────────────────
+
+/** 各球場 Kiosk 的開啟網址（含 kioskKey，只給管理者看）。 */
+export async function listKioskLinks(db: Db, baseUrl: string) {
+  const courts = await db.court.findMany({
+    orderBy: { code: "asc" },
+    select: { code: true, name: true, kioskKey: true },
+  });
+  return courts.map((c) => ({
+    code: c.code,
+    name: c.name,
+    url: `${baseUrl}/kiosk/${c.code}?key=${encodeURIComponent(c.kioskKey)}`,
+  }));
+}

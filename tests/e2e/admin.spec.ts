@@ -155,10 +155,17 @@ test.describe("信用制度＋排程＋管理後台（Phase 5）", () => {
       ["/admin/borrows", "借用紀錄"],
       ["/admin/users", "使用者"],
       ["/admin/dev", "開發工具"],
+      ["/admin/kiosks", "置物櫃"],
     ] as const) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
     }
+    // 置物櫃頁：10 座都有網址，開啟 C01 會出現 Kiosk 的動態 QR
+    await page.goto("/admin/kiosks");
+    const open = page.getByRole("link", { name: "開啟" });
+    await expect(open).toHaveCount(10);
+    await page.goto((await open.first().getAttribute("href"))!);
+    await expect(page.locator("img[data-token]")).toBeVisible();
     await page.goto("/admin/borrows?q=" + encodeURIComponent("三分射手"));
     await expect(page.getByText("B-C08-01")).toBeVisible();
   });

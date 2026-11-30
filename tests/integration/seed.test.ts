@@ -3,6 +3,8 @@ import { CREDIT, MAP } from "@/config/rules";
 import { DEMO_ACCOUNTS, DEMO_CREDIT, seedDemoData } from "@/server/seed";
 import { verifyPassword } from "@/lib/password";
 import { DEMO_PASSWORD } from "@/server/seed";
+import { listKioskLinks } from "@/server/services/admin";
+import { authenticateKiosk } from "@/server/services/kiosk";
 import { clearDatabase, createTestPrisma } from "./helpers";
 
 const prisma = createTestPrisma();
@@ -169,5 +171,21 @@ describe("種子資料（spec.md §10）", () => {
 
   it("有數筆人潮回報", async () => {
     expect(await prisma.crowdReport.count()).toBeGreaterThanOrEqual(3);
+  });
+
+  it("後台置物櫃網址：10 座都能用網址裡的 key 通過 Kiosk 驗證", async () => {
+    const links = await listKioskLinks(prisma, "http://192.168.0.10:3000");
+    expect(links).toHaveLength(10);
+    for (const l of links) {
+      const url = new URL(l.url);
+      expect(url.origin).toBe("http://192.168.0.10:3000");
+      expect(url.pathname).toBe(`/kiosk/${l.code}`);
+      const court = await authenticateKiosk(
+        prisma,
+        l.code,
+        url.searchParams.get("key") ?? undefined,
+      );
+      expect(court?.code).toBe(l.code);
+    }
   });
 });
