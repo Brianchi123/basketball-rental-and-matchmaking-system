@@ -18,6 +18,7 @@ import useSWR from "swr";
 import { FormMessage, SubmitButton } from "@/components/forms";
 import { GroupStatusBadge, Headcount, LevelChip } from "@/components/groups/group-bits";
 import { NccuBadge } from "@/components/nccu-badge";
+import { StaleNotice } from "@/components/stale-notice";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { GROUP, GROUP_LEVEL_LABELS, POLLING, RESERVATION } from "@/config/rules";
 import { type FormState, initialFormState } from "@/lib/action-state";
@@ -97,7 +98,7 @@ export function GroupDetailView({
   loggedIn: boolean;
   justCreated: boolean;
 }) {
-  const { data, mutate } = useSWR(`/api/groups/${initial.id}`, fetchDetail, {
+  const { data, mutate, error } = useSWR(`/api/groups/${initial.id}`, fetchDetail, {
     fallbackData: initial,
     refreshInterval: POLLING.REALTIME_MS,
     revalidateOnMount: false,
@@ -123,15 +124,7 @@ export function GroupDetailView({
   const seen = useRef(new Set<FormState>());
 
   useEffect(() => {
-    for (const s of [
-      joinState,
-      leaveState,
-      cancelState,
-      noteState,
-      extraState,
-      requestState,
-      respondState,
-    ]) {
+    for (const s of [joinState, leaveState, cancelState, noteState, requestState]) {
       if (s !== initialFormState && !seen.current.has(s)) {
         seen.current.add(s);
         setMessage(s);
@@ -140,16 +133,15 @@ export function GroupDetailView({
         void mutate();
       }
     }
-  }, [
-    joinState,
-    leaveState,
-    cancelState,
-    noteState,
-    extraState,
-    requestState,
-    respondState,
-    mutate,
-  ]);
+  }, [joinState, leaveState, cancelState, noteState, requestState, mutate]);
+
+  // 多收 1 人、讓他加入／婉拒的結果顯示在按鈕附近（發起人此時正看著那一區）
+  useEffect(() => {
+    if (extraState !== initialFormState) void mutate();
+  }, [extraState, mutate]);
+  useEffect(() => {
+    if (respondState !== initialFormState) void mutate();
+  }, [respondState, mutate]);
 
   // 保留球的結果顯示在保留區塊內（按鈕成功後會消失，區塊本身會留著）
   useEffect(() => {
@@ -164,7 +156,8 @@ export function GroupDetailView({
   const open = active && !g.started;
   const slotsToForm = open ? Math.max(0, g.minPlayers - g.members.length) : 0;
   const extraSlots = open ? g.maxPlayers - Math.max(g.members.length, g.minPlayers) : 0;
-  const showPublicCourtNote = active && !g.started && g.isCapped && me.memberStatus !== "JOINED";
+  // 還沒報名的人才需要；已經在場邊報隊的人不用再看一次
+  const showPublicCourtNote = active && !g.started && g.isCapped && me.memberStatus === null;
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -186,7 +179,7 @@ export function GroupDetailView({
         </h1>
         <Link
           href={`/?court=${g.court.code}`}
-          className="text-muted-foreground flex w-fit items-center gap-1 text-[15px] underline-offset-4 hover:underline"
+          className="text-muted-foreground flex min-h-11 w-fit items-center gap-1 text-[15px] underline-offset-4 hover:underline"
         >
           <MapPin className="size-4" aria-hidden />
           {g.court.name}
@@ -195,11 +188,13 @@ export function GroupDetailView({
       </header>
 
       {g.rainProbability !== null && (
-        <p className="flex items-start gap-2 rounded-xl bg-sky-50 px-4 py-3 text-[15px] text-sky-950 ring-1 ring-sky-700/15">
+        <p className="flex items-start gap-2 rounded-xl bg-amber-50 px-4 py-3 text-[15px] text-amber-950 ring-1 ring-amber-600/20">
           <CloudRain className="mt-0.5 size-4 shrink-0" aria-hidden />
           開打時的降雨機率 {g.rainProbability}%，出門前看一下天氣；要改期可以和團友討論。
         </p>
       )}
+
+      {error && <StaleNotice what="人數與狀態" />}
 
       <FormMessage state={message} />
 
@@ -254,11 +249,24 @@ export function GroupDetailView({
                 `最多 ${GROUP.JOIN_REQUEST_NOTE_MAX} 字。每個團只能請求一次，發起人同意就直接加入。`
               )}
             </p>
-            <SubmitButton variant="outline" pendingText="送出中…" className="w-full">
+            <SubmitButton pendingText="送出中…" className="w-full">
               請求加入
             </SubmitButton>
           </form>
         )}
+
+        {g.canAddExtra && (
+          <form action={extraAction} className="grid gap-1">
+            <input type="hidden" name="groupId" value={g.id} />
+            <SubmitButton variant="outline" pendingText="調整中…" className="w-full">
+              {g.waitlist.length > 0 ? "多收 1 人，讓報隊第 1 位上場" : "多收 1 人"}
+            </SubmitButton>
+            <p className="text-muted-foreground text-center text-sm">
+              還可多收 {g.extraLeft} 人（每團發起後共 {GROUP.EXTRA_MAX} 人）
+            </p>
+          </form>
+        )}
+        <FormMessage state={extraState} />
 
         {!active ? (
           <p className="bg-muted text-muted-foreground rounded-lg px-3 py-2.5 text-[15px] font-medium">
@@ -336,61 +344,78 @@ export function GroupDetailView({
             </Button>
           )
         )}
-        {g.canAddExtra && (
-          <form action={extraAction} className="grid gap-1">
-            <input type="hidden" name="groupId" value={g.id} />
-            <SubmitButton variant="outline" pendingText="調整中…" className="w-full">
-              {g.waitlist.length > 0 ? "多收 1 人，讓報隊第 1 位上場" : "多收 1 人"}
-            </SubmitButton>
-            <p className="text-muted-foreground text-center text-sm">
-              發起後最多再多收 {GROUP.EXTRA_MAX} 人，還可以多收 {g.extraLeft} 人
-            </p>
-          </form>
-        )}
       </section>
 
-      {g.pendingJoinRequests.length > 0 && (
+      {(g.reservation || (active && (g.wantReserve || g.reserveOpen))) && (
+        <section
+          aria-labelledby="reserve-title"
+          className="grid gap-2 rounded-xl bg-sky-50 px-4 py-3 text-sky-950 ring-1 ring-sky-700/15"
+        >
+          <h2 id="reserve-title" className="flex items-center gap-1.5 text-lg font-semibold">
+            <ShieldCheck className="size-4" aria-hidden />
+            保留球
+          </h2>
+          <p className="text-[15px]">{reserveText(g, start)}</p>
+          {g.showReserveButton && (
+            <form action={reserveAction} className="grid gap-1.5">
+              <input type="hidden" name="groupId" value={g.id} />
+              <SubmitButton className="w-full" pendingText="保留中…" disabled={!g.canReserveNow}>
+                立即保留 1 顆球
+              </SubmitButton>
+              {g.reserveBlockedReason && (
+                <p className="text-sm text-sky-900">{g.reserveBlockedReason}</p>
+              )}
+            </form>
+          )}
+          <FormMessage state={reserveState} />
+        </section>
+      )}
+
+      {/* 處理完最後一筆請求時區塊仍保留，讓結果訊息留在原地 */}
+      {(g.pendingJoinRequests.length > 0 || respondState !== initialFormState) && (
         <section id="requests" aria-labelledby="requests-title" className="grid scroll-mt-20 gap-2">
-          <h2 id="requests-title" className="font-semibold">
+          <h2 id="requests-title" className="text-lg font-semibold">
             請求加入{" "}
             <span className="tabular text-muted-foreground font-normal">
               {g.pendingJoinRequests.length}
             </span>
           </h2>
           <p className="text-muted-foreground text-sm">
-            讓他加入會把人數上限 +1（不看報隊順位）。
             {g.extraLeft > 0
-              ? `還可以多收 ${g.extraLeft} 人。`
+              ? `讓他加入會把人數上限 +1，不看報隊順位；還可多收 ${g.extraLeft} 人。`
               : `多收額度（${GROUP.EXTRA_MAX} 人）已經用完，只能婉拒。`}
           </p>
-          <ul className="divide-y rounded-xl border">
-            {g.pendingJoinRequests.map((r) => (
-              <li key={r.id} className="grid gap-2 px-4 py-3">
-                <p className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium break-all">{r.user.nickname}</span>
-                  {r.user.isNccuVerified && <NccuBadge />}
-                </p>
-                {r.note && <p className="text-[15px] break-words">「{r.note}」</p>}
-                <form action={respondAction} className="grid grid-cols-2 gap-2">
-                  <input type="hidden" name="requestId" value={r.id} />
-                  <input type="hidden" name="groupId" value={g.id} />
-                  <DecisionButton value="decline" variant="outline">
-                    婉拒
-                  </DecisionButton>
-                  <DecisionButton value="accept" disabled={g.extraLeft === 0}>
-                    讓他加入
-                  </DecisionButton>
-                </form>
-              </li>
-            ))}
-          </ul>
+          <FormMessage state={respondState} />
+          {g.pendingJoinRequests.length > 0 && (
+            <ul className="divide-y rounded-xl border">
+              {g.pendingJoinRequests.map((r) => (
+                <li key={r.id} className="grid gap-2 px-4 py-3">
+                  <p className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium break-all">{r.user.nickname}</span>
+                    {r.user.isNccuVerified && <NccuBadge />}
+                  </p>
+                  {r.note && <p className="text-[15px] wrap-anywhere">「{r.note}」</p>}
+                  <form action={respondAction} className="grid grid-cols-2 gap-2">
+                    <input type="hidden" name="requestId" value={r.id} />
+                    <input type="hidden" name="groupId" value={g.id} />
+                    <DecisionButton value="decline" variant="outline">
+                      婉拒
+                    </DecisionButton>
+                    <DecisionButton value="accept" disabled={g.extraLeft === 0}>
+                      讓他加入
+                    </DecisionButton>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
 
       {/* 推薦給還沒加入的人（成員與發起人不需要） */}
       {g.recommendations.length > 0 && me.memberStatus !== "JOINED" && (
         <section aria-labelledby="recommend-title" className="grid gap-2">
-          <h2 id="recommend-title" className="font-semibold">
+          <h2 id="recommend-title" className="text-lg font-semibold">
             同時段還有空位的團
           </h2>
           {me.memberStatus === "WAITLISTED" && (
@@ -423,31 +448,9 @@ export function GroupDetailView({
         </section>
       )}
 
-      {(g.reservation || (active && (g.wantReserve || g.reserveOpen))) && (
-        <section
-          aria-labelledby="reserve-title"
-          className="grid gap-2 rounded-xl bg-sky-50 px-4 py-3 text-sky-950 ring-1 ring-sky-700/15"
-        >
-          <h2 id="reserve-title" className="flex items-center gap-1.5 font-semibold">
-            <ShieldCheck className="size-4" aria-hidden />
-            保留球
-          </h2>
-          <p className="text-[15px]">{reserveText(g, start)}</p>
-          {g.canReserveNow && (
-            <form action={reserveAction}>
-              <input type="hidden" name="groupId" value={g.id} />
-              <SubmitButton className="w-full" pendingText="保留中…">
-                立即保留 1 顆球
-              </SubmitButton>
-            </form>
-          )}
-          <FormMessage state={reserveState} />
-        </section>
-      )}
-
       <section aria-labelledby="note-title" className="grid gap-2">
         <div className="flex items-center justify-between gap-2">
-          <h2 id="note-title" className="font-semibold">
+          <h2 id="note-title" className="text-lg font-semibold">
             備註
           </h2>
           {me.isOrganizer && active && !g.started && !editingNote && (
@@ -484,14 +487,14 @@ export function GroupDetailView({
             </div>
           </form>
         ) : (
-          <p className="text-[15px] break-words whitespace-pre-wrap">
+          <p className="text-[15px] wrap-anywhere whitespace-pre-wrap">
             {g.note || <span className="text-muted-foreground">沒有備註</span>}
           </p>
         )}
       </section>
 
       <section aria-labelledby="members-title">
-        <h2 id="members-title" className="mb-2 font-semibold">
+        <h2 id="members-title" className="mb-2 text-lg font-semibold">
           成員 <span className="tabular text-muted-foreground font-normal">{g.members.length}</span>
         </h2>
         <ul className="divide-y rounded-xl border">
@@ -527,7 +530,7 @@ export function GroupDetailView({
 
       {g.waitlist.length > 0 && (
         <section aria-labelledby="waitlist-title">
-          <h2 id="waitlist-title" className="mb-2 font-semibold">
+          <h2 id="waitlist-title" className="mb-2 text-lg font-semibold">
             場邊報隊{" "}
             <span className="tabular text-muted-foreground font-normal">{g.waitlist.length}</span>
           </h2>

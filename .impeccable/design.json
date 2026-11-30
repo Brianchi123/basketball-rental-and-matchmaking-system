@@ -1,0 +1,197 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-30T09:00:00+08:00",
+  "title": "Design System: 球場籃球租借與揪團",
+  "extensions": {
+    "colorMeta": {
+      "basketball-orange": {
+        "role": "primary",
+        "displayName": "籃球橘 Basketball Orange",
+        "canonical": "oklch(0.56 0.17 45)"
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "墨黑 Ink",
+        "canonical": "oklch(0.17 0.01 50)"
+      },
+      "muted-ink": {
+        "role": "neutral",
+        "displayName": "次要墨 Muted Ink",
+        "canonical": "oklch(0.48 0.01 50)"
+      },
+      "court-white": {
+        "role": "neutral",
+        "displayName": "球場白 Court White",
+        "canonical": "oklch(1 0 0)"
+      },
+      "status-green": {
+        "role": "status",
+        "displayName": "可借（綠）",
+        "canonical": "oklch(0.52 0.13 152)"
+      },
+      "status-yellow": {
+        "role": "status",
+        "displayName": "剩 1–2 顆（黃）",
+        "canonical": "oklch(0.8 0.15 85)"
+      },
+      "status-red": {
+        "role": "status",
+        "displayName": "沒球（紅）",
+        "canonical": "oklch(0.55 0.2 27)"
+      },
+      "destructive-ink": {
+        "role": "status",
+        "displayName": "淡紅底上的紅字",
+        "canonical": "oklch(0.48 0.2 27)"
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "頁面 h1"
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "區塊 h2，全站統一 1.125rem"
+      },
+      "numeral": {
+        "displayName": "Numeral",
+        "purpose": "球數、人數、點數、信用分數（tabular）"
+      }
+    },
+    "shadows": [
+      {
+        "name": "map-marker",
+        "value": "0 2px 6px oklch(0 0 0 / 0.3)",
+        "purpose": "地圖球場標記"
+      },
+      {
+        "name": "map-marker-selected",
+        "value": "0 4px 12px oklch(0 0 0 / 0.35)",
+        "purpose": "選取中的標記"
+      },
+      {
+        "name": "map-label",
+        "value": "0 1px 3px oklch(0 0 0 / 0.2)",
+        "purpose": "A1–A10 標籤"
+      }
+    ],
+    "motion": [
+      {
+        "name": "marker-select",
+        "value": "transform 160ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "選取地圖標記放大；reduced-motion 時關閉"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "content-max",
+        "value": "768px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "每個區塊唯一的主要動作。",
+      "html": "<button class=\"ds-btn-primary\">確認借球</button>",
+      "css": ".ds-btn-primary{background:oklch(0.56 0.17 45);color:oklch(0.99 0 0);height:44px;padding:0 16px;border:1px solid transparent;border-radius:10px;font-size:15px;font-weight:500;cursor:pointer;transition:filter .15s}.ds-btn-primary:hover{filter:brightness(.95)}.ds-btn-primary:focus-visible{outline:none;box-shadow:0 0 0 3px oklch(0.56 0.17 45 / .5)}.ds-btn-primary:active{transform:translateY(1px)}"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "次要動作（退出、多收 1 人）。",
+      "html": "<button class=\"ds-btn-outline\">退出揪團</button>",
+      "css": ".ds-btn-outline{background:#fff;color:oklch(0.17 0.01 50);height:44px;padding:0 16px;border:1px solid oklch(0.9 0.005 50);border-radius:10px;font-size:15px;font-weight:500;cursor:pointer}.ds-btn-outline:hover{background:oklch(0.97 0 0)}.ds-btn-outline:focus-visible{outline:none;box-shadow:0 0 0 3px oklch(0.56 0.17 45 / .5)}"
+    },
+    {
+      "name": "Option Card",
+      "kind": "chip",
+      "refersTo": "",
+      "description": "radio 外包 label 的選項卡（人潮等級、時長）。",
+      "html": "<label class=\"ds-option\"><input type=\"radio\" name=\"l\" checked><span class=\"ds-option-t\">擁擠</span><span class=\"ds-option-h\">要等一下</span></label>",
+      "css": ".ds-option{display:grid;justify-items:center;min-height:56px;padding:6px 8px;border:1px solid oklch(0.9 0.005 50);border-radius:10px;cursor:pointer}.ds-option input{position:absolute;opacity:0;width:1px;height:1px}.ds-option:has(input:checked){border-color:oklch(0.56 0.17 45);background:oklch(0.56 0.17 45 / .05)}.ds-option-t{font-weight:500}.ds-option-h{font-size:14px;color:oklch(0.48 0.01 50)}"
+    },
+    {
+      "name": "Status Badge",
+      "kind": "chip",
+      "refersTo": "status-badge-full",
+      "description": "揪團狀態：招募中／已成團／額滿。",
+      "html": "<span class=\"ds-badge\">額滿</span>",
+      "css": ".ds-badge{display:inline-block;padding:2px 8px;border-radius:6px;background:oklch(0.95 0.04 152);color:oklch(0.36 0.1 152);font-size:14px;font-weight:500}"
+    },
+    {
+      "name": "Court Marker",
+      "kind": "custom",
+      "refersTo": "court-marker",
+      "description": "地圖上的球場：可借球數＋狀態色。",
+      "html": "<span class=\"ds-marker\">6</span>",
+      "css": ".ds-marker{display:grid;place-items:center;width:44px;height:44px;border-radius:9999px;border:3px solid #fff;background:oklch(0.52 0.13 152);color:#fff;font-weight:700;font-size:18px;font-variant-numeric:tabular-nums;box-shadow:0 2px 6px oklch(0 0 0 / .3)}"
+    },
+    {
+      "name": "Reservation Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "保留球（唯一使用天藍的區塊）。",
+      "html": "<section class=\"ds-reserve\"><h2>保留球</h2><p>已替團隊保留 1 顆球，請在 18:45 前到置物櫃掃碼領取。</p></section>",
+      "css": ".ds-reserve{display:grid;gap:8px;padding:12px 16px;border-radius:14px;background:#f0f9ff;color:#082f49;box-shadow:inset 0 0 0 1px rgb(3 105 161 / .15)}.ds-reserve h2{margin:0;font-size:18px;font-weight:600}.ds-reserve p{margin:0;font-size:15px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "場邊公告板",
+    "overview": "像球場邊的告示板：白底、黑字、大數字。Operate 模式：清楚、好掃讀、好按。籃球橘只指出下一步，狀態色永遠搭配數字，文案用球友口吻但說清楚原因與下一步。",
+    "keyCharacteristics": [
+      "籃球橘＝下一步",
+      "數字是主角",
+      "顏色不單獨說話",
+      "44px 點擊範圍",
+      "拒絕與錯誤說明原因",
+      "模擬功能明白標示"
+    ],
+    "rules": [
+      {
+        "name": "The 橘色＝下一步 Rule",
+        "body": "籃球橘只用在下一個該按的東西與選取狀態。",
+        "section": "colors"
+      },
+      {
+        "name": "The 顏色不單獨說話 Rule",
+        "body": "綠／黃／紅一律搭配數字或文字。",
+        "section": "colors"
+      },
+      {
+        "name": "The 數字比字大 Rule",
+        "body": "同一行裡數字比單位大一級、粗一級。",
+        "section": "typography"
+      },
+      {
+        "name": "The 浮層才有陰影 Rule",
+        "body": "頁面卡片不加陰影，只有地圖浮層有。",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "每個畫面一顆橘色主要按鈕",
+      "數字用 tabular",
+      "停用與錯誤寫出原因",
+      "點擊範圍 ≥ 44px",
+      "長文字用 wrap-anywhere",
+      "輪詢失敗顯示 StaleNotice"
+    ],
+    "donts": [
+      "頁面卡片加陰影",
+      "只用顏色表達狀態",
+      "單側色條、漸層文字、玻璃裝飾",
+      "下載網路字型",
+      "把模擬功能寫得像真的",
+      "天藍用在保留球以外"
+    ]
+  }
+}

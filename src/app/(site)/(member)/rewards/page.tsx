@@ -79,7 +79,7 @@ export default async function RewardsPage() {
                   </span>
                   <span className="text-muted-foreground tabular text-sm">
                     {formatDateTime(h.createdAt)}
-                    {h.note && h.type !== "CROWD_REPORT" ? `・${h.note}` : ""}
+                    {h.note && h.note !== "人潮回報" ? `・${h.note}` : ""}
                   </span>
                 </span>
                 <span

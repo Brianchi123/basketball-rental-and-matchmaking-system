@@ -114,7 +114,7 @@ export function CrowdReportForm({
           ))}
         </div>
       </fieldset>
-      <Button type="submit" size="lg" disabled={busy} className="w-full sm:w-fit">
+      <Button type="submit" size="lg" disabled={busy || level === ""} className="w-full sm:w-fit">
         {busy && <Loader2 className="animate-spin" aria-hidden />}
         {locating ? "確認位置中…" : pending ? "送出中…" : "送出回報"}
       </Button>

@@ -251,7 +251,7 @@ export const WEATHER = {
 export const BADGES = {
   FIRST_BORROW: { label: "初次借球", goal: 1, hint: "借第一顆球" },
   ON_TIME_10: { label: "準時達人", goal: 10, hint: "累積準時還球 10 次" },
-  CROWD_REPORTER_10: { label: "人潮情報員", goal: 10, hint: "回報人潮 10 次" },
+  CROWD_REPORTER_10: { label: "人潮情報員", goal: 10, hint: "有計點的人潮回報 10 次" },
   ORGANIZER_5: { label: "揪團王", goal: 5, hint: "發起的揪團成團 5 次" },
 } as const;
 export type BadgeKey = keyof typeof BADGES;

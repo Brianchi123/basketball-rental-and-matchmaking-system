@@ -147,7 +147,7 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
     "nccu",
     120 - POINTS.NCCU_VERIFIED,
     "CROWD_REPORT",
-    "種子資料：歷史累積點數",
+    "示範資料：歷史累積",
     -7 * DAY,
   );
 

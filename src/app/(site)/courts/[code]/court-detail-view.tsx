@@ -9,6 +9,7 @@ import { GROUP_LEVEL_LABELS, POLLING, type GroupLevel } from "@/config/rules";
 import { GROUP_STATUS_LABELS, type GroupStatus } from "@/lib/enums";
 import { formatDateTime } from "@/lib/format";
 import type { CourtDetail } from "@/server/services/court";
+import { StaleNotice } from "@/components/stale-notice";
 import { CrowdReportForm } from "./crowd-report-form";
 
 type Serialized = Omit<CourtDetail, "groups"> & {
@@ -28,7 +29,7 @@ export function CourtDetailView({
   initial: CourtDetail;
   loggedIn: boolean;
 }) {
-  const { data, mutate } = useSWR(`/api/courts/${initial.code}`, fetchCourt, {
+  const { data, mutate, error } = useSWR(`/api/courts/${initial.code}`, fetchCourt, {
     fallbackData: initial,
     refreshInterval: POLLING.REALTIME_MS,
     revalidateOnMount: false,
@@ -37,6 +38,7 @@ export function CourtDetailView({
 
   return (
     <div className="mt-5 grid gap-8">
+      {error && <StaleNotice what="球數與人潮" />}
       <section aria-label="即時狀況" className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <AvailabilityBadge court={court} size="lg" />
         <p className="text-[15px]">

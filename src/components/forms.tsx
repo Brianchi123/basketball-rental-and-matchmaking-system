@@ -58,7 +58,7 @@ export function FormMessage({ state }: { state: FormState }) {
       aria-live="polite"
       className={
         isError
-          ? "border-destructive/30 bg-destructive/5 text-destructive flex gap-2 rounded-lg border px-3 py-2.5 text-sm"
+          ? "border-destructive/30 bg-destructive/5 text-destructive-ink flex gap-2 rounded-lg border px-3 py-2.5 text-sm"
           : "flex gap-2 rounded-lg border border-emerald-700/25 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900"
       }
     >

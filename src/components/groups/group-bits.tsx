@@ -61,6 +61,22 @@ export function Headcount({
   waitlist: number;
 }) {
   const short = min - joined;
+  // 次要資訊之間用圓點分隔，避免「4 人成團 場邊報隊 1」數字連成一串
+  const extras: React.ReactNode[] = [];
+  if (short === 1) {
+    extras.push(
+      <span key="short" className="text-primary font-medium">
+        差 1 人成團
+      </span>,
+    );
+  } else if (min < max) {
+    extras.push(
+      <span key="min" className="tabular">
+        {min} 人成團
+      </span>,
+    );
+  }
+  if (waitlist > 0) extras.push(<span key="wait">場邊報隊 {waitlist}</span>);
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-2">
       <span className="flex items-baseline gap-1">
@@ -68,12 +84,12 @@ export function Headcount({
         <span className="tabular text-lg font-semibold">{joined}</span>
         <span className="text-muted-foreground tabular">/ {max} 人</span>
       </span>
-      {short === 1 ? (
-        <span className="text-primary text-sm font-medium">差 1 人成團</span>
-      ) : (
-        min < max && <span className="text-muted-foreground tabular text-sm">{min} 人成團</span>
-      )}
-      {waitlist > 0 && <span className="text-muted-foreground text-sm">場邊報隊 {waitlist}</span>}
+      {extras.map((node, i) => (
+        <span key={i} className="text-muted-foreground flex items-baseline gap-2 text-sm">
+          <span aria-hidden>·</span>
+          {node}
+        </span>
+      ))}
     </span>
   );
 }

@@ -240,7 +240,7 @@ function Shell({
       <div>
         {icon && (
           <div
-            className={`mb-3 grid size-11 place-items-center rounded-full ${tone === "error" ? "bg-destructive/10 text-destructive" : "bg-muted"}`}
+            className={`mb-3 grid size-11 place-items-center rounded-full ${tone === "error" ? "bg-destructive/10 text-destructive-ink" : "bg-muted"}`}
           >
             {icon}
           </div>

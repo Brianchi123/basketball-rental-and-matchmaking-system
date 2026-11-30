@@ -259,7 +259,7 @@ describe("徽章（FR-13.2）", () => {
     const byKey = Object.fromEntries(badges.map((b) => [b.key, b]));
     expect(byKey.FIRST_BORROW).toMatchObject({ earned: true, progress: 1 });
     expect(byKey.ON_TIME_10).toMatchObject({ earned: false, progress: BADGES.ON_TIME_10.goal - 1 });
-    expect(byKey.CROWD_REPORTER_10).toMatchObject({ earned: false, progress: 3 });
+    expect(byKey.CROWD_REPORTER_10).toMatchObject({ earned: false, progress: 2 }); // 不計點的不算
     expect(byKey.ORGANIZER_5).toMatchObject({ earned: false, progress: 0 });
 
     // 發起並成團 5 次（第一次成團時記錄 fullNotifiedAt）

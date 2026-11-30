@@ -84,7 +84,7 @@ export default async function MePage() {
               <span className="tabular text-2xl font-semibold">{user.points}</span>
               <Link
                 href="/rewards"
-                className="text-primary ml-2 text-sm font-medium underline-offset-4 hover:underline"
+                className="text-primary -my-3 ml-1 inline-block px-1 py-3 text-sm font-medium underline-offset-4 hover:underline"
               >
                 兌換
               </Link>

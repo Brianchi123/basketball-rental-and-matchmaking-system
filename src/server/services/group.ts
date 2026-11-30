@@ -1,4 +1,12 @@
-import { GROUP, GROUP_LEVEL_LABELS, GROUP_LEVELS, WEATHER, type GroupLevel } from "@/config/rules";
+import {
+  GROUP,
+  GROUP_LEVEL_LABELS,
+  GROUP_LEVELS,
+  RESERVATION,
+  WEATHER,
+  type GroupLevel,
+} from "@/config/rules";
+import { canReserveByCredit } from "@/server/services/credit";
 import { isRainy, notifyRainAlert } from "@/server/services/rain";
 import { formatDateTime, taipeiDayRange } from "@/lib/format";
 import { notify } from "@/server/services/notification";
@@ -149,6 +157,25 @@ export async function getGroupDetail(db: Db, groupId: string, viewerId: string |
     Math.min(GROUP.EXTRA_MAX - g.extraAdded, GROUP.MAX_PLAYERS - g.maxPlayers),
   );
   const myRequest = viewerId ? g.joinRequests.find((r) => r.userId === viewerId) : undefined;
+  // 「立即保留」：時間窗內、已成團、自己是成員、還沒有有效保留時才出現；
+  // 信用或禁保留不符時按鈕停用並說明原因（FR-8.2，避免按了才被拒絕）
+  const reserveSlot =
+    g.status === "FULL" &&
+    mine?.status === "JOINED" &&
+    inReserveWindow(g.startAt, at) &&
+    !["ACTIVE", "FULFILLED"].includes(g.reservations[0]?.status ?? "");
+  let reserveBlockedReason: string | null = null;
+  if (reserveSlot && viewerId) {
+    const me = await db.user.findUniqueOrThrow({
+      where: { id: viewerId },
+      select: { creditScore: true, reserveBannedUntil: true },
+    });
+    if (!canReserveByCredit(me.creditScore)) {
+      reserveBlockedReason = `你的信用分數 ${me.creditScore}，未達 ${RESERVATION.MIN_CREDIT}，請信用 ≥ ${RESERVATION.MIN_CREDIT} 的成員按保留。`;
+    } else if (me.reserveBannedUntil && me.reserveBannedUntil.getTime() > t) {
+      reserveBlockedReason = `你近期保留後沒來領，${formatDateTime(me.reserveBannedUntil)} 前不能保留，請其他成員按保留。`;
+    }
+  }
   return {
     id: g.id,
     startAt: g.startAt,
@@ -216,12 +243,12 @@ export async function getGroupDetail(db: Db, groupId: string, viewerId: string |
     waitlistFull: waitlist.length >= GROUP.WAITLIST_MAX,
     /** 現在在保留時間窗內（開打前 15 分鐘～開打） */
     reserveOpen: inReserveWindow(g.startAt, at),
-    /** 檢視者現在可以按「立即保留」（FR-8.2；信用等條件按下後由 service 檢查並回報原因） */
-    canReserveNow:
-      g.status === "FULL" &&
-      mine?.status === "JOINED" &&
-      inReserveWindow(g.startAt, at) &&
-      !["ACTIVE", "FULFILLED"].includes(g.reservations[0]?.status ?? ""),
+    /** 「立即保留」按鈕要顯示（FR-8.2） */
+    showReserveButton: reserveSlot,
+    /** 檢視者現在可以按「立即保留」 */
+    canReserveNow: reserveSlot && reserveBlockedReason === null,
+    /** 按鈕停用的原因（信用不足、禁保留期間） */
+    reserveBlockedReason,
   };
 }
 export type GroupDetail = NonNullable<Awaited<ReturnType<typeof getGroupDetail>>>;

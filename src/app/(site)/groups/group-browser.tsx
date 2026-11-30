@@ -10,6 +10,7 @@ import {
   LevelChip,
   ReserveHint,
 } from "@/components/groups/group-bits";
+import { StaleNotice } from "@/components/stale-notice";
 import { buttonVariants } from "@/components/ui/button";
 import { GROUP_LEVEL_LABELS, GROUP_LEVELS, POLLING } from "@/config/rules";
 import { formatDateTime } from "@/lib/format";
@@ -94,7 +95,7 @@ export function GroupBrowser({
               type="button"
               aria-pressed={filter.date === value}
               onClick={() => update({ date: value })}
-              className="aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:border-foreground h-10 rounded-full border px-4 text-[15px] font-medium"
+              className="aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:border-foreground h-11 rounded-full border px-4 text-[15px] font-medium"
             >
               {label}
             </button>
@@ -143,7 +144,7 @@ export function GroupBrowser({
         </div>
       </section>
 
-      {error && <p className="text-status-yellow-ink text-sm">連線不穩，列表可能不是最新的。</p>}
+      {error && <StaleNotice what="列表" />}
 
       {groups.length === 0 ? (
         <div className="rounded-xl border px-4 py-8 text-center">
@@ -186,7 +187,7 @@ export function GroupBrowser({
                   {g.wantReserve && <ReserveHint />}
                 </div>
                 {g.note && (
-                  <p className="text-muted-foreground line-clamp-2 text-[15px] break-words">
+                  <p className="text-muted-foreground line-clamp-2 text-[15px] wrap-anywhere">
                     {g.note}
                   </p>
                 )}

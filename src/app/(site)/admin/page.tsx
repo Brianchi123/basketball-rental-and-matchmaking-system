@@ -158,20 +158,23 @@ function Stat({
   tone?: string;
   href?: string;
 }) {
-  const body = (
-    <>
+  // dl 內只能放 div（只含 dt／dd）：可點的卡片把連結放在 dd 裡，用 after 覆蓋整張卡當點擊範圍
+  return (
+    <div className={`bg-background relative px-4 py-3 ${href ? "hover:bg-muted/50" : ""}`}>
       <dt className="text-muted-foreground text-sm">{label}</dt>
       <dd className={`mt-0.5 ${tone}`}>
-        <span className="tabular text-2xl font-semibold">{value}</span>
-        <span className="text-muted-foreground ml-1 text-sm">{unit}</span>
+        {href ? (
+          <Link href={href} className="after:absolute after:inset-0">
+            <span className="tabular text-2xl font-semibold">{value}</span>
+            <span className="text-muted-foreground ml-1 text-sm">{unit}</span>
+          </Link>
+        ) : (
+          <>
+            <span className="tabular text-2xl font-semibold">{value}</span>
+            <span className="text-muted-foreground ml-1 text-sm">{unit}</span>
+          </>
+        )}
       </dd>
-    </>
-  );
-  return href ? (
-    <Link href={href} className="bg-background hover:bg-muted/50 px-4 py-3">
-      {body}
-    </Link>
-  ) : (
-    <div className="bg-background px-4 py-3">{body}</div>
+    </div>
   );
 }

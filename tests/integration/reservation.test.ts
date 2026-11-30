@@ -394,6 +394,26 @@ describe("保留球（FR-8）", () => {
     await reserveManually(prisma, { groupId, userId: members[1].id, at: beforeStart(10) });
     expect((await view(members[1].id, beforeStart(9))).canReserveNow).toBe(false);
   });
+
+  it("信用不足或禁保留中的成員：按鈕顯示但停用，並說明原因（不必按了才被拒）", async () => {
+    const { groupId, members } = await fullGroup({ wantReserve: false });
+    await prisma.user.update({
+      where: { id: members[1].id },
+      data: { creditScore: RESERVATION.MIN_CREDIT - 10 },
+    });
+    await prisma.user.update({
+      where: { id: members[2].id },
+      data: { reserveBannedUntil: at(24 * 60 * MIN) },
+    });
+    const low = (await getGroupDetail(prisma, groupId, members[1].id, beforeStart(10)))!;
+    expect(low).toMatchObject({ showReserveButton: true, canReserveNow: false });
+    expect(low.reserveBlockedReason).toMatch(/你的信用分數 70，未達 80/);
+    const banned = (await getGroupDetail(prisma, groupId, members[2].id, beforeStart(10)))!;
+    expect(banned.canReserveNow).toBe(false);
+    expect(banned.reserveBlockedReason).toMatch(/前不能保留/);
+    const ok = (await getGroupDetail(prisma, groupId, members[0].id, beforeStart(10)))!;
+    expect(ok).toMatchObject({ canReserveNow: true, reserveBlockedReason: null });
+  });
 });
 
 describe("T-K4：可借球數扣除保留；剩 1 顆被保留時非成員借不到、成員領得到", () => {

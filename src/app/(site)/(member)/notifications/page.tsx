@@ -26,7 +26,8 @@ export default async function NotificationsPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">通知</h1>
           <p className="text-muted-foreground mt-1 text-sm">
-            {unread > 0 ? `${unread} 則未讀` : "都看過了"}・同一則通知也會寄到你的 Email
+            {unread > 0 ? `${unread} 則未讀` : "都看過了"}・每則通知也會寄一份到你的
+            Email（模擬，不會真的寄出）
           </p>
         </div>
         {unread > 0 && (
@@ -68,7 +69,9 @@ export default async function NotificationsPage() {
                         {formatAgo(n.createdAt, at)}
                       </span>
                     </span>
-                    <span className="text-muted-foreground text-[15px] break-words">{n.body}</span>
+                    <span className="text-muted-foreground text-[15px] wrap-anywhere">
+                      {n.body}
+                    </span>
                   </span>
                   {n.link && (
                     <ChevronRight
