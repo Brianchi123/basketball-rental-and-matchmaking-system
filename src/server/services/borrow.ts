@@ -5,10 +5,11 @@ import {
   type DamageProblemType,
   type ReturnCondition,
 } from "@/lib/enums";
-import { formatNT } from "@/lib/format";
+import { formatNT, formatTime } from "@/lib/format";
 import { getAvailableCount } from "@/server/services/court";
 import { applyCreditChange, canBorrowByCredit } from "@/server/services/credit";
 import { consumeToken } from "@/server/services/kiosk";
+import { notify } from "@/server/services/notification";
 import { awardPoints } from "@/server/services/points";
 import {
   dueAtFor,
@@ -206,6 +207,18 @@ async function borrowInTx(
       data: { status: "FULFILLED", closedAt: input.at },
     });
   }
+  const court = await tx.court.findUniqueOrThrow({
+    where: { id: input.courtId },
+    select: { name: true },
+  });
+  await notify(tx, {
+    userId: user.id,
+    type: "BORROW_SUCCESS",
+    title: reservation ? "已領取保留球" : "借球成功",
+    body: `${court.name} 第 ${ball.slotNo} 格已開啟，請在 ${formatTime(dueAt)} 前還回同一個置物櫃。`,
+    link: "/borrow/current",
+    at: input.at,
+  });
   return {
     borrowId: borrow.id,
     slotNo: ball.slotNo,

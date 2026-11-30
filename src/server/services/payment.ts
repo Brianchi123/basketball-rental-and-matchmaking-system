@@ -1,6 +1,8 @@
 import type { CouponType } from "@/config/rules";
 import { UNPAID_PAYMENT_STATUSES, type PaymentMethod } from "@/lib/enums";
 import { applyCoupon, billingUnits } from "@/server/services/pricing";
+import { formatNT } from "@/lib/format";
+import { notify } from "@/server/services/notification";
 import { type Db, type Result, fail } from "@/server/types";
 
 /** 模擬付款（FR-5.3、5.4）。不串接任何真實金流。 */
@@ -139,6 +141,14 @@ export async function settlePayment(
         where: { id: payment.id },
         data: { status: "FAILED", method: input.method, discount: 0, couponId: null },
       });
+      await notify(tx, {
+        userId: input.userId,
+        type: "PAYMENT_FAILED",
+        title: "付款失敗",
+        body: `${formatNT(payable)} 付款沒有成功，已記為欠款；付清前不能借球。`,
+        link: `/pay/${payment.id}`,
+        at: input.at,
+      });
       return { ok: true as const, status: "FAILED" as const, payable };
     }
 
@@ -159,6 +169,17 @@ export async function settlePayment(
         discount,
         couponId: input.couponId,
       },
+    });
+    await notify(tx, {
+      userId: input.userId,
+      type: "PAYMENT_PAID",
+      title: "付款成功",
+      body:
+        payable > 0
+          ? `已付款 ${formatNT(payable)}${discount > 0 ? `（優惠券折抵 ${formatNT(discount)}）` : ""}。`
+          : `這筆費用已全額折抵，不用付款。`,
+      link: `/pay/${payment.id}`,
+      at: input.at,
     });
     return { ok: true as const, status: "PAID" as const, payable };
   });

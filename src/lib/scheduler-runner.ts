@@ -2,6 +2,9 @@ import "server-only";
 import { now } from "@/lib/clock";
 import { ensureClockSynced } from "@/lib/clock-sync";
 import { prisma } from "@/lib/prisma";
+import { getEmailAdapter } from "@/lib/email";
+import { getBaseUrl } from "@/lib/env";
+import { sendPendingEmails } from "@/server/services/notification";
 import { runScheduledTasks } from "@/server/services/scheduler";
 
 /** 同一個 process 內同時只跑一次排程（避免 interval 與手動觸發重疊）。 */
@@ -12,7 +15,10 @@ export async function runSchedulerNow() {
   while (g.__schedulerRunning) await g.__schedulerRunning.catch(() => {});
   const run = (async () => {
     await ensureClockSynced({ force: true });
-    return runScheduledTasks(prisma, now());
+    const result = await runScheduledTasks(prisma, now());
+    // 排程產生的通知與其他操作累積的通知一起寄出（FR-11.2）
+    await sendPendingEmails(prisma, getEmailAdapter(), now(), getBaseUrl());
+    return result;
   })();
   g.__schedulerRunning = run;
   try {

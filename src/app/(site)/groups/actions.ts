@@ -16,6 +16,8 @@ import {
   createGroup,
   joinGroup,
   leaveGroup,
+  requestJoin,
+  respondJoinRequest,
   updateGroupNote,
 } from "@/server/services/group";
 import { reserveManually } from "@/server/services/reservation";
@@ -127,6 +129,62 @@ export async function addExtraAction(_prev: FormState, formData: FormData): Prom
     message: r.promotedUserId
       ? `人數上限改為 ${r.maxPlayers} 人，場邊報隊第 1 位已經遞補上場。`
       : `人數上限改為 ${r.maxPlayers} 人。`,
+  };
+}
+
+const joinRequestNote = z
+  .string()
+  .trim()
+  .max(GROUP.JOIN_REQUEST_NOTE_MAX, `最多 ${GROUP.JOIN_REQUEST_NOTE_MAX} 字`);
+
+/** 場邊報隊者請求加入（FR-7.10）。 */
+export async function requestJoinAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await getCurrentUser();
+  if (!user) return NOT_LOGGED_IN;
+  const id = idSchema.safeParse(formData.get("groupId"));
+  if (!id.success) return { status: "error", message: "找不到這個揪團" };
+  const note = joinRequestNote.safeParse(formData.get("note") ?? "");
+  if (!note.success) {
+    return {
+      status: "error",
+      fieldErrors: { note: note.error.issues[0]?.message },
+      values: { note: String(formData.get("note") ?? "") },
+    };
+  }
+  await ensureClockSynced();
+  const r = await requestJoin(prisma, {
+    groupId: id.data,
+    userId: user.id,
+    note: note.data,
+    at: now(),
+  });
+  if (!r.ok) return { status: "error", message: r.message };
+  refresh(id.data);
+  return { status: "success", message: "已送出請求，發起人回覆後會通知你。" };
+}
+
+/** 發起人回覆請求加入：讓他加入／婉拒。 */
+export async function respondJoinAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await getCurrentUser();
+  if (!user) return NOT_LOGGED_IN;
+  const requestId = idSchema.safeParse(formData.get("requestId"));
+  const groupId = idSchema.safeParse(formData.get("groupId"));
+  const decision = formData.get("decision");
+  if (!requestId.success || !groupId.success || (decision !== "accept" && decision !== "decline")) {
+    return { status: "error", message: "找不到這筆請求" };
+  }
+  await ensureClockSynced();
+  const r = await respondJoinRequest(prisma, {
+    requestId: requestId.data,
+    userId: user.id,
+    accept: decision === "accept",
+    at: now(),
+  });
+  if (!r.ok) return { status: "error", message: r.message };
+  refresh(groupId.data);
+  return {
+    status: "success",
+    message: r.accepted ? "已讓他加入，人數上限 +1。" : "已婉拒，對方仍在場邊報隊。",
   };
 }
 

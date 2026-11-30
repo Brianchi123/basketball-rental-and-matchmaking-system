@@ -2,9 +2,10 @@ import { UNPAID_PAYMENT_STATUSES } from "@/lib/enums";
 import { BORROW, COUPON, CREDIT, GROUP } from "@/config/rules";
 import { formatTime } from "@/lib/format";
 import { deleteExpiredSessions } from "@/server/services/auth";
-import { applyCreditChange } from "@/server/services/credit";
+import { applyCreditChange, levelChangeNote } from "@/server/services/credit";
 import { deleteExpiredKioskTokens } from "@/server/services/kiosk";
 import { notify, notifyAdmins } from "@/server/services/notification";
+import { expireStartedJoinRequests } from "@/server/services/group";
 import { expireReservations, runAutoReservations } from "@/server/services/reservation";
 import type { Db } from "@/server/types";
 
@@ -24,6 +25,7 @@ export interface SchedulerResult {
   lost: number;
   autoReserved: number;
   reservationsExpired: number;
+  joinRequestsExpired: number;
   groupsEnded: number;
   restored: number;
   couponReminders: number;
@@ -39,6 +41,7 @@ export async function runScheduledTasks(db: Db, at: Date): Promise<SchedulerResu
     lost: 0,
     autoReserved: 0,
     reservationsExpired: 0,
+    joinRequestsExpired: 0,
     groupsEnded: 0,
     restored: 0,
     couponReminders: 0,
@@ -141,13 +144,14 @@ export async function runScheduledTasks(db: Db, at: Date): Promise<SchedulerResu
           createdAt: at,
         },
       });
-      await applyCreditChange(tx, {
+      const credit = await applyCreditChange(tx, {
         userId: b.userId,
         delta: CREDIT.LOST,
         reason: "LOST",
         note: `逾期超過 ${BORROW.LOST_AFTER_OVERDUE_HOURS} 小時未還，判定遺失`,
         refId: id,
         at,
+        notifyLevelChange: false, // 等級變化併入下方的遺失通知
       });
       await tx.payment.create({
         data: {
@@ -163,7 +167,7 @@ export async function runScheduledTasks(db: Db, at: Date): Promise<SchedulerResu
         userId: b.userId,
         type: "BORROW_LOST",
         title: "球已判定遺失",
-        body: `在 ${b.court.name} 借的球逾期超過 ${BORROW.LOST_AFTER_OVERDUE_HOURS} 小時未還，已判定遺失：信用 ${CREDIT.LOST}、需賠償 NT$${BORROW.LOST_COMPENSATION}。如果球還在手上，請聯絡管理者。`,
+        body: `在 ${b.court.name} 借的球逾期超過 ${BORROW.LOST_AFTER_OVERDUE_HOURS} 小時未還，已判定遺失：信用 ${CREDIT.LOST}、需賠償 NT$${BORROW.LOST_COMPENSATION}。${levelChangeNote(credit)}如果球還在手上，請聯絡管理者。`,
         link: "/me",
         at,
       });
@@ -184,6 +188,9 @@ export async function runScheduledTasks(db: Db, at: Date): Promise<SchedulerResu
 
   // 4. 保留過期：開打後 15 分鐘未領取（FR-8.5、8.6）
   result.reservationsExpired = await expireReservations(db, at);
+
+  // 4b. 已開打的團：未處理的請求加入自動失效（FR-7.10）
+  result.joinRequestsExpired = await expireStartedJoinRequests(db, at);
 
   // 5. 揪團自動結束：開打後 120 分鐘（FR-7.4）
   const endBefore = new Date(t - GROUP.AUTO_CLOSE_AFTER_MIN * MIN_MS);
@@ -222,6 +229,7 @@ export async function runScheduledTasks(db: Db, at: Date): Promise<SchedulerResu
         reason: "AUTO_RESTORE",
         note: `停權滿 ${CREDIT.SUSPEND_AUTO_RESTORE_DAYS} 天且無欠款，自動恢復`,
         at,
+        notifyLevelChange: false,
       });
       await notify(tx, {
         userId: u.id,

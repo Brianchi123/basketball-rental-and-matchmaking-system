@@ -31,8 +31,9 @@ export async function latestCodeFor(to: string): Promise<string> {
       const mails = raw
         .split("\n")
         .filter(Boolean)
-        .map((l) => JSON.parse(l) as { to: string; text: string })
-        .filter((m) => m.to === to);
+        .map((l) => JSON.parse(l) as { to: string; subject: string; text: string })
+        // 通知 Email 也寫進同一個 outbox：只看驗證碼信
+        .filter((m) => m.to === to && m.subject.includes("驗證碼"));
       code = mails.at(-1)?.text.match(/\d{6}/)?.[0];
       return code;
     })

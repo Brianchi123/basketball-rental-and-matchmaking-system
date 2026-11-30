@@ -9,6 +9,7 @@ import { GROUP_LEVEL_LABELS, POLLING, type GroupLevel } from "@/config/rules";
 import { GROUP_STATUS_LABELS, type GroupStatus } from "@/lib/enums";
 import { formatDateTime } from "@/lib/format";
 import type { CourtDetail } from "@/server/services/court";
+import { CrowdReportForm } from "./crowd-report-form";
 
 type Serialized = Omit<CourtDetail, "groups"> & {
   groups: Array<Omit<CourtDetail["groups"][number], "startAt"> & { startAt: string | Date }>;
@@ -20,8 +21,14 @@ async function fetchCourt(url: string): Promise<Serialized> {
   return ((await res.json()) as { court: Serialized }).court;
 }
 
-export function CourtDetailView({ initial }: { initial: CourtDetail }) {
-  const { data } = useSWR(`/api/courts/${initial.code}`, fetchCourt, {
+export function CourtDetailView({
+  initial,
+  loggedIn,
+}: {
+  initial: CourtDetail;
+  loggedIn: boolean;
+}) {
+  const { data, mutate } = useSWR(`/api/courts/${initial.code}`, fetchCourt, {
     fallbackData: initial,
     refreshInterval: POLLING.REALTIME_MS,
     revalidateOnMount: false,
@@ -100,7 +107,11 @@ export function CourtDetailView({ initial }: { initial: CourtDetail }) {
         <h2 id="crowd-title" className="border-b pb-2 text-lg font-semibold">
           回報人潮
         </h2>
-        <p className="text-muted-foreground py-4 text-[15px]">回報人潮與集點功能即將開放。</p>
+        <CrowdReportForm
+          courtCode={court.code}
+          loggedIn={loggedIn}
+          onReported={() => void mutate()}
+        />
       </section>
     </div>
   );

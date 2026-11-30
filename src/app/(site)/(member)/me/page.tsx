@@ -76,7 +76,15 @@ export default async function MePage() {
           </div>
           <div className="px-3 py-3">
             <dt className="text-muted-foreground text-sm">點數</dt>
-            <dd className="tabular mt-0.5 text-2xl font-semibold">{user.points}</dd>
+            <dd className="mt-0.5">
+              <span className="tabular text-2xl font-semibold">{user.points}</span>
+              <Link
+                href="/rewards"
+                className="text-primary ml-2 text-sm font-medium underline-offset-4 hover:underline"
+              >
+                兌換
+              </Link>
+            </dd>
           </div>
           <div className="px-3 py-3">
             <dt className="text-muted-foreground text-sm">臨時退出</dt>
@@ -135,7 +143,7 @@ export default async function MePage() {
       <Section
         title="優惠券"
         id="coupons"
-        empty={p.coupons.length === 0 ? "還沒有優惠券。點數可以兌換折價券。" : null}
+        empty={p.coupons.length === 0 ? "還沒有優惠券。點數可以到「點數兌換」換折價券。" : null}
       >
         <ul className="divide-y">
           {p.coupons.map((c) => (

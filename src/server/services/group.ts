@@ -113,6 +113,18 @@ export async function getGroupDetail(db: Db, groupId: string, viewerId: string |
         orderBy: { joinedAt: "asc" },
         select: { status: true, joinedAt: true, user: { select: publicUserSelect } },
       },
+      joinRequests: {
+        where: viewerId ? { OR: [{ status: "PENDING" }, { userId: viewerId }] } : { id: "" },
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true,
+          note: true,
+          status: true,
+          createdAt: true,
+          userId: true,
+          user: { select: publicUserSelect },
+        },
+      },
       reservations: {
         orderBy: { createdAt: "desc" },
         take: 1,
@@ -129,6 +141,11 @@ export async function getGroupDetail(db: Db, groupId: string, viewerId: string |
   const active = g.status === "RECRUITING" || g.status === "FULL";
   const isCapped = joined.length >= g.maxPlayers;
   const isOrganizer = viewerId !== null && viewerId === g.organizerId;
+  const extraLeft = Math.max(
+    0,
+    Math.min(GROUP.EXTRA_MAX - g.extraAdded, GROUP.MAX_PLAYERS - g.maxPlayers),
+  );
+  const myRequest = viewerId ? g.joinRequests.find((r) => r.userId === viewerId) : undefined;
   return {
     id: g.id,
     startAt: g.startAt,
@@ -138,10 +155,7 @@ export async function getGroupDetail(db: Db, groupId: string, viewerId: string |
     /** 額滿：成員數達人數上限 */
     isCapped,
     /** 還能多收幾人（FR-7.9、7.10 合併計算，且不超過 GROUP.MAX_PLAYERS） */
-    extraLeft: Math.max(
-      0,
-      Math.min(GROUP.EXTRA_MAX - g.extraAdded, GROUP.MAX_PLAYERS - g.maxPlayers),
-    ),
+    extraLeft,
     level: g.level as GroupLevel,
     note: g.note,
     wantReserve: g.wantReserve,
@@ -169,6 +183,17 @@ export async function getGroupDetail(db: Db, groupId: string, viewerId: string |
       start > t &&
       g.extraAdded < GROUP.EXTRA_MAX &&
       g.maxPlayers < GROUP.MAX_PLAYERS,
+    /** 檢視者自己的請求加入（FR-7.10）；附言只給本人與發起人看 */
+    myJoinRequest: myRequest ? { status: myRequest.status, note: myRequest.note } : null,
+    /** 場邊報隊者現在可以送出請求加入 */
+    canRequestJoin:
+      mine?.status === "WAITLISTED" && !myRequest && active && start > t && extraLeft > 0,
+    /** 發起人看到的待處理請求 */
+    pendingJoinRequests: isOrganizer
+      ? g.joinRequests
+          .filter((r) => r.status === "PENDING")
+          .map((r) => ({ id: r.id, note: r.note, createdAt: r.createdAt, user: r.user }))
+      : [],
     /** 額滿時推薦的其他揪團（FR-7.8） */
     recommendations:
       isCapped && active && start > t
@@ -322,6 +347,8 @@ async function promoteFromWaitlist(tx: Tx, groupId: string, at: Date): Promise<s
     where: { id: first.id },
     data: { status: "JOINED", joinedAt: at },
   });
+  // 已經遞補上場，未處理的請求加入就不需要了
+  await expireJoinRequestsInTx(tx, groupId, at, first.userId);
   await notify(tx, {
     userId: first.userId,
     type: "GROUP_PROMOTED",
@@ -587,6 +614,7 @@ function leaveInTx(db: Db, input: { groupId: string; userId: string; at: Date })
       });
     }
     if (!wasJoined) {
+      await expireJoinRequestsInTx(tx, g.id, input.at, input.userId);
       return {
         ok: true as const,
         lateWithdraw: false,
@@ -716,8 +744,239 @@ function addExtraInTx(
     if (count !== 1) return fail("LIMIT", "請重新整理後再試");
     const promotedUserId = await promoteFromWaitlist(tx, input.groupId, input.at);
     await syncGroupStatus(tx, input.groupId, input.at);
+    await closeRequestsIfNoQuota(tx, input.groupId, input.at);
     return { ok: true as const, maxPlayers: g.maxPlayers + 1, promotedUserId };
   });
+}
+
+// ── 請求加入（FR-7.10）────────────────────────────────────────────
+
+/** 讓未處理的請求失效（取消、開打、遞補、退出報隊時）。userId 省略時處理整團。 */
+async function expireJoinRequestsInTx(tx: Tx, groupId: string, at: Date, userId?: string) {
+  await tx.joinRequest.updateMany({
+    where: { groupId, status: "PENDING", ...(userId ? { userId } : {}) },
+    data: { status: "EXPIRED", decidedAt: at },
+  });
+}
+
+/**
+ * 多收額度（GROUP.EXTRA_MAX）用完或上限已達 GROUP.MAX_PLAYERS 時，其餘待處理的請求不可能再被接受：
+ * 讓它們失效並通知請求者（仍在場邊報隊）。
+ */
+async function closeRequestsIfNoQuota(tx: Tx, groupId: string, at: Date) {
+  const g = await tx.group.findUniqueOrThrow({
+    where: { id: groupId },
+    select: {
+      maxPlayers: true,
+      extraAdded: true,
+      startAt: true,
+      court: { select: { name: true } },
+    },
+  });
+  if (g.extraAdded < GROUP.EXTRA_MAX && g.maxPlayers < GROUP.MAX_PLAYERS) return;
+  const pending = await tx.joinRequest.findMany({
+    where: { groupId, status: "PENDING" },
+    select: { id: true, userId: true },
+  });
+  for (const r of pending) {
+    await tx.joinRequest.update({
+      where: { id: r.id },
+      data: { status: "EXPIRED", decidedAt: at },
+    });
+    await notify(tx, {
+      userId: r.userId,
+      type: "JOIN_REQUEST_EXPIRED",
+      title: "請求加入已失效",
+      body: `${label(g)} 已經不能再多收人了，你的請求失效；你仍在場邊報隊，有空位會自動遞補。`,
+      link: `/groups/${groupId}`,
+      at,
+    });
+  }
+}
+
+/** 排程：已開打的團，未處理的請求自動失效。 */
+export async function expireStartedJoinRequests(db: Db, at: Date): Promise<number> {
+  const { count } = await db.joinRequest.updateMany({
+    where: { status: "PENDING", group: { startAt: { lte: at } } },
+    data: { status: "EXPIRED", decidedAt: at },
+  });
+  return count;
+}
+
+export type JoinRequestError =
+  "NOT_FOUND" | "NOT_WAITLISTED" | "CLOSED" | "STARTED" | "ALREADY" | "LIMIT";
+
+/** 場邊報隊者請求加入（附一句話）。每人每團一次；多收額度用完時不能請求。 */
+export async function requestJoin(
+  db: Db,
+  input: { groupId: string; userId: string; note: string; at: Date },
+): Promise<Result<object, JoinRequestError>> {
+  const note = input.note.trim().slice(0, GROUP.JOIN_REQUEST_NOTE_MAX);
+  return withConflictRetry(
+    () =>
+      db.$transaction(async (tx) => {
+        const g = await tx.group.findUnique({
+          where: { id: input.groupId },
+          select: {
+            id: true,
+            status: true,
+            startAt: true,
+            organizerId: true,
+            maxPlayers: true,
+            extraAdded: true,
+            court: { select: { name: true } },
+          },
+        });
+        if (!g) return fail("NOT_FOUND", "找不到這個揪團");
+        if (g.status !== "RECRUITING" && g.status !== "FULL")
+          return fail("CLOSED", "這個揪團已經取消或結束了");
+        if (g.startAt.getTime() <= input.at.getTime())
+          return fail("STARTED", "已經開打了，不能再請求加入");
+        const member = await tx.groupMember.findUnique({
+          where: { groupId_userId: { groupId: g.id, userId: input.userId } },
+          select: { status: true },
+        });
+        if (member?.status !== "WAITLISTED")
+          return fail("NOT_WAITLISTED", "要先場邊報隊才能請求加入");
+        const existing = await tx.joinRequest.findUnique({
+          where: { groupId_userId: { groupId: g.id, userId: input.userId } },
+          select: { id: true },
+        });
+        if (existing) return fail("ALREADY", "每個團只能請求一次");
+        if (g.extraAdded >= GROUP.EXTRA_MAX || g.maxPlayers >= GROUP.MAX_PLAYERS)
+          return fail("LIMIT", "這團已經不能再多收人了");
+
+        await tx.joinRequest.create({
+          data: {
+            groupId: g.id,
+            userId: input.userId,
+            note,
+            status: "PENDING",
+            createdAt: input.at,
+          },
+        });
+        const me = await tx.user.findUniqueOrThrow({
+          where: { id: input.userId },
+          select: { nickname: true },
+        });
+        await notify(tx, {
+          userId: g.organizerId,
+          type: "JOIN_REQUEST",
+          title: "有人請求加入你的揪團",
+          body: `${me.nickname} 想加入 ${label(g)}${note ? `：「${note}」` : ""}。可以到揪團頁「讓他加入」或婉拒。`,
+          link: `/groups/${g.id}#requests`,
+          at: input.at,
+        });
+        return { ok: true as const };
+      }),
+    () => fail("ALREADY", "每個團只能請求一次"),
+  );
+}
+
+export type RespondError =
+  "NOT_FOUND" | "NOT_ORGANIZER" | "CLOSED" | "STARTED" | "HANDLED" | "LIMIT";
+
+/**
+ * 發起人回覆請求加入：
+ * - 讓他加入 → 人數上限 +1（計入多收額度），請求者直接成為成員（不論報隊順位）
+ * - 婉拒 → 維持場邊報隊
+ * 兩種都通知請求者。
+ */
+export async function respondJoinRequest(
+  db: Db,
+  input: { requestId: string; userId: string; accept: boolean; at: Date },
+): Promise<Result<{ accepted: boolean }, RespondError>> {
+  return withConflictRetry(
+    () =>
+      db.$transaction(async (tx) => {
+        const req = await tx.joinRequest.findUnique({
+          where: { id: input.requestId },
+          select: {
+            id: true,
+            status: true,
+            userId: true,
+            group: {
+              select: {
+                id: true,
+                status: true,
+                startAt: true,
+                organizerId: true,
+                maxPlayers: true,
+                extraAdded: true,
+                court: { select: { name: true } },
+              },
+            },
+          },
+        });
+        if (!req) return fail("NOT_FOUND", "找不到這筆請求");
+        const g = req.group;
+        if (g.organizerId !== input.userId) return fail("NOT_ORGANIZER", "只有發起人可以回覆");
+        if (req.status !== "PENDING") return fail("HANDLED", "這筆請求已經處理過了");
+        if (g.status !== "RECRUITING" && g.status !== "FULL")
+          return fail("CLOSED", "這個揪團已經取消或結束了");
+        if (g.startAt.getTime() <= input.at.getTime()) return fail("STARTED", "已經開打了");
+        const member = await tx.groupMember.findUnique({
+          where: { groupId_userId: { groupId: g.id, userId: req.userId } },
+          select: { id: true, status: true },
+        });
+        if (member?.status !== "WAITLISTED") {
+          // 對方已遞補或退出報隊：請求失效
+          await expireJoinRequestsInTx(tx, g.id, input.at, req.userId);
+          return fail("HANDLED", "對方已經不在場邊報隊了");
+        }
+
+        if (!input.accept) {
+          await tx.joinRequest.update({
+            where: { id: req.id },
+            data: { status: "DECLINED", decidedAt: input.at },
+          });
+          await notify(tx, {
+            userId: req.userId,
+            type: "JOIN_REQUEST_DECLINED",
+            title: "發起人婉拒了請求",
+            body: `${label(g)} 的發起人這次婉拒了你的請求，你仍在場邊報隊，有空位會自動遞補。`,
+            link: `/groups/${g.id}`,
+            at: input.at,
+          });
+          return { ok: true as const, accepted: false };
+        }
+
+        if (g.extraAdded >= GROUP.EXTRA_MAX || g.maxPlayers >= GROUP.MAX_PLAYERS) {
+          await closeRequestsIfNoQuota(tx, g.id, input.at);
+          return fail(
+            "LIMIT",
+            g.extraAdded >= GROUP.EXTRA_MAX
+              ? `每團發起後最多多收 ${GROUP.EXTRA_MAX} 人，已經用完了`
+              : `人數上限最多 ${GROUP.MAX_PLAYERS} 人`,
+          );
+        }
+        const { count } = await tx.group.updateMany({
+          where: { id: g.id, extraAdded: g.extraAdded, maxPlayers: g.maxPlayers },
+          data: { maxPlayers: { increment: 1 }, extraAdded: { increment: 1 } },
+        });
+        if (count !== 1) return fail("LIMIT", "請重新整理後再試");
+        await tx.groupMember.update({
+          where: { id: member.id },
+          data: { status: "JOINED", joinedAt: input.at },
+        });
+        await tx.joinRequest.update({
+          where: { id: req.id },
+          data: { status: "ACCEPTED", decidedAt: input.at },
+        });
+        await syncGroupStatus(tx, g.id, input.at);
+        await closeRequestsIfNoQuota(tx, g.id, input.at);
+        await notify(tx, {
+          userId: req.userId,
+          type: "JOIN_REQUEST_ACCEPTED",
+          title: "發起人讓你加入了",
+          body: `${label(g)} 的發起人多收了你，你已經是正式成員，到時候球場見！`,
+          link: `/groups/${g.id}`,
+          at: input.at,
+        });
+        return { ok: true as const, accepted: true };
+      }),
+    () => fail("HANDLED", "請重新整理後再試"),
+  );
 }
 
 // ── 發起人：取消、編輯備註 ───────────────────────────────────────
@@ -728,6 +987,7 @@ async function cancelInTx(tx: Tx, groupId: string, at: Date, reason: string) {
     select: { organizerId: true, startAt: true, court: { select: { name: true } } },
   });
   await tx.group.update({ where: { id: groupId }, data: { status: "CANCELLED", cancelledAt: at } });
+  await expireJoinRequestsInTx(tx, groupId, at);
   const members = await tx.groupMember.findMany({
     where: { groupId, status: { in: ACTIVE_MEMBER } },
     select: { userId: true },

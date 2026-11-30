@@ -12,6 +12,7 @@ export async function clearDatabase(db: Prisma.TransactionClient) {
   await db.damageReport.deleteMany();
   await db.borrow.deleteMany();
   await db.reservation.deleteMany();
+  await db.joinRequest.deleteMany();
   await db.groupMember.deleteMany();
   await db.group.deleteMany();
   await db.crowdReport.deleteMany();

@@ -145,6 +145,13 @@ export const POINT_TRANSACTION_TYPES = [
 ] as const;
 export type PointTransactionType = (typeof POINT_TRANSACTION_TYPES)[number];
 
+export const POINT_TRANSACTION_TYPE_LABELS: Record<PointTransactionType, string> = {
+  CROWD_REPORT: "人潮回報",
+  ON_TIME_RETURN: "準時還球",
+  NCCU_VERIFIED: "政大驗證",
+  REDEEM: "兌換優惠券",
+};
+
 /** BallEvent.reason：系統動作用代碼（Kiosk 依此顯示開格訊息）；管理者手動調整時為自由文字 */
 export const BALL_EVENT_REASONS = {
   BORROW: "BORROW",

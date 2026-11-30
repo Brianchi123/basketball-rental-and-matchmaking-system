@@ -97,3 +97,12 @@ export function parseTaipeiLocal(value: string): Date | null {
   if (check.y !== y || check.m !== mo || check.d !== d) return null;
   return new Date(t);
 }
+
+/** 「剛剛／N 分鐘前／N 小時前」，超過一天顯示日期時間（通知列表用）。 */
+export function formatAgo(d: Date, ref: Date): string {
+  const min = Math.floor((ref.getTime() - d.getTime()) / 60_000);
+  if (min < 1) return "剛剛";
+  if (min < 60) return `${min} 分鐘前`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)} 小時前`;
+  return formatDateTime(d);
+}

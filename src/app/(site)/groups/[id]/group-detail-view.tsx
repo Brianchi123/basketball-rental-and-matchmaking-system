@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
+import { useFormStatus } from "react-dom";
 import useSWR from "swr";
 import { FormMessage, SubmitButton } from "@/components/forms";
 import { GroupStatusBadge, Headcount, LevelChip } from "@/components/groups/group-bits";
@@ -27,7 +28,9 @@ import {
   cancelGroupAction,
   joinGroupAction,
   leaveGroupAction,
+  requestJoinAction,
   reserveNowAction,
+  respondJoinAction,
   updateNoteAction,
 } from "../actions";
 
@@ -70,6 +73,13 @@ function reserveText(g: Detail, start: Date): string {
     : `開打前 ${RESERVATION.OPEN_BEFORE_MIN} 分鐘（${opensAt}）起，成團的話成員可以按「立即保留」。`;
 }
 
+const JOIN_REQUEST_TEXT: Record<string, string> = {
+  PENDING: "已送出請求加入，等發起人回覆。",
+  DECLINED: "發起人這次婉拒了請求，你仍在場邊報隊。",
+  EXPIRED: "請求加入已失效。",
+  ACCEPTED: "發起人已讓你加入。",
+};
+
 const RESERVATION_TEXT: Record<string, string> = {
   ACTIVE: "已保留 1 顆球",
   FULFILLED: "保留球已領取",
@@ -99,6 +109,8 @@ export function GroupDetailView({
   const [cancelState, cancelAction] = useActionState(cancelGroupAction, initialFormState);
   const [noteState, noteAction] = useActionState(updateNoteAction, initialFormState);
   const [extraState, extraAction] = useActionState(addExtraAction, initialFormState);
+  const [requestState, requestAction] = useActionState(requestJoinAction, initialFormState);
+  const [respondState, respondAction] = useActionState(respondJoinAction, initialFormState);
   const [reserveState, reserveAction] = useActionState(reserveNowAction, initialFormState);
   const [message, setMessage] = useState<FormState>(
     justCreated
@@ -110,7 +122,15 @@ export function GroupDetailView({
   const seen = useRef(new Set<FormState>());
 
   useEffect(() => {
-    for (const s of [joinState, leaveState, cancelState, noteState, extraState]) {
+    for (const s of [
+      joinState,
+      leaveState,
+      cancelState,
+      noteState,
+      extraState,
+      requestState,
+      respondState,
+    ]) {
       if (s !== initialFormState && !seen.current.has(s)) {
         seen.current.add(s);
         setMessage(s);
@@ -119,7 +139,16 @@ export function GroupDetailView({
         void mutate();
       }
     }
-  }, [joinState, leaveState, cancelState, noteState, extraState, mutate]);
+  }, [
+    joinState,
+    leaveState,
+    cancelState,
+    noteState,
+    extraState,
+    requestState,
+    respondState,
+    mutate,
+  ]);
 
   // 保留球的結果顯示在保留區塊內（按鈕成功後會消失，區塊本身會留著）
   useEffect(() => {
@@ -188,6 +217,39 @@ export function GroupDetailView({
           <p className="text-[15px]">
             你在場邊報隊第 {me.waitlistPosition} 位，有空位會自動遞補並通知你。
           </p>
+        )}
+        {active && me.memberStatus === "WAITLISTED" && g.myJoinRequest && (
+          <p className="bg-muted rounded-lg px-3 py-2.5 text-[15px]">
+            {JOIN_REQUEST_TEXT[g.myJoinRequest.status] ?? g.myJoinRequest.status}
+          </p>
+        )}
+        {g.canRequestJoin && (
+          <form action={requestAction} className="grid gap-1.5 rounded-lg border p-3">
+            <input type="hidden" name="groupId" value={g.id} />
+            <label htmlFor="join-note" className="text-[15px] font-medium">
+              附一句話，請發起人讓你加入
+            </label>
+            <input
+              id="join-note"
+              name="note"
+              maxLength={GROUP.JOIN_REQUEST_NOTE_MAX}
+              defaultValue={requestState.values?.note}
+              placeholder="例：我一個人，可以補位"
+              aria-invalid={requestState.fieldErrors?.note ? true : undefined}
+              aria-describedby="join-note-hint"
+              className="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive h-11 rounded-lg border px-3 text-base outline-none focus-visible:ring-3"
+            />
+            <p id="join-note-hint" className="text-muted-foreground text-sm">
+              {requestState.fieldErrors?.note ? (
+                <span className="text-destructive">{requestState.fieldErrors.note}</span>
+              ) : (
+                `最多 ${GROUP.JOIN_REQUEST_NOTE_MAX} 字。每個團只能請求一次，發起人同意就直接加入。`
+              )}
+            </p>
+            <SubmitButton variant="outline" pendingText="送出中…" className="w-full">
+              請求加入
+            </SubmitButton>
+          </form>
         )}
 
         {!active ? (
@@ -278,6 +340,44 @@ export function GroupDetailView({
           </form>
         )}
       </section>
+
+      {g.pendingJoinRequests.length > 0 && (
+        <section id="requests" aria-labelledby="requests-title" className="grid scroll-mt-20 gap-2">
+          <h2 id="requests-title" className="font-semibold">
+            請求加入{" "}
+            <span className="tabular text-muted-foreground font-normal">
+              {g.pendingJoinRequests.length}
+            </span>
+          </h2>
+          <p className="text-muted-foreground text-sm">
+            讓他加入會把人數上限 +1（不看報隊順位）。
+            {g.extraLeft > 0
+              ? `還可以多收 ${g.extraLeft} 人。`
+              : `多收額度（${GROUP.EXTRA_MAX} 人）已經用完，只能婉拒。`}
+          </p>
+          <ul className="divide-y rounded-xl border">
+            {g.pendingJoinRequests.map((r) => (
+              <li key={r.id} className="grid gap-2 px-4 py-3">
+                <p className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium break-all">{r.user.nickname}</span>
+                  {r.user.isNccuVerified && <NccuBadge />}
+                </p>
+                {r.note && <p className="text-[15px] break-words">「{r.note}」</p>}
+                <form action={respondAction} className="grid grid-cols-2 gap-2">
+                  <input type="hidden" name="requestId" value={r.id} />
+                  <input type="hidden" name="groupId" value={g.id} />
+                  <DecisionButton value="decline" variant="outline">
+                    婉拒
+                  </DecisionButton>
+                  <DecisionButton value="accept" disabled={g.extraLeft === 0}>
+                    讓他加入
+                  </DecisionButton>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* 推薦給還沒加入的人（成員與發起人不需要） */}
       {g.recommendations.length > 0 && me.memberStatus !== "JOINED" && (
@@ -514,6 +614,33 @@ function ShareButton({ title }: { title: string }) {
     <Button variant="outline" onClick={share} className="w-fit" aria-live="polite">
       <Share2 aria-hidden />
       {copied ? "已複製連結" : "分享給球友"}
+    </Button>
+  );
+}
+
+/** 同一個表單兩個送出鈕：用 name="decision" 區分讓他加入／婉拒。 */
+function DecisionButton({
+  value,
+  variant,
+  disabled,
+  children,
+}: {
+  value: "accept" | "decline";
+  variant?: "outline";
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  const { pending } = useFormStatus();
+  return (
+    <Button
+      type="submit"
+      name="decision"
+      value={value}
+      size="lg"
+      variant={variant}
+      disabled={pending || disabled}
+    >
+      {children}
     </Button>
   );
 }

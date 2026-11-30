@@ -215,6 +215,14 @@ export const POLLING = {
   SCHEDULER_MS: 30000,
 } as const;
 
+// ── FR-11 通知 ──────────────────────────────────────────────────
+export const NOTIFICATIONS = {
+  /** 通知中心最多列出幾筆 */
+  LIST_LIMIT: 50,
+  /** 每輪排程最多寄幾封 Email */
+  EMAIL_BATCH: 50,
+} as const;
+
 // ── §9 時間（clock） ────────────────────────────────────────────
 export const CLOCK = {
   /** 時間快轉 offset 的記憶體快取多久重新讀 DB */

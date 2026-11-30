@@ -44,6 +44,7 @@ model User {
   reservationsCreated    Reservation[]       @relation("ReservationCreator")
   crowdReports           CrowdReport[]
   notifications          Notification[]
+  joinRequests           JoinRequest[]
   pointTransactions      PointTransaction[]
   creditEvents           CreditEvent[]       @relation("CreditEventUser")
   creditEventsActed      CreditEvent[]       @relation("CreditEventActor")
@@ -299,6 +300,7 @@ model Group {
   organizer    User          @relation("GroupOrganizer", fields: [organizerId], references: [id])
   court        Court         @relation(fields: [courtId], references: [id])
   members      GroupMember[]
+  joinRequests JoinRequest[]
   reservations Reservation[]
 
   @@index([status, startAt])
@@ -396,14 +398,16 @@ model Coupon {
 }
 
 model Notification {
-  id        String    @id @default(cuid())
-  userId    String
-  type      String
-  title     String
-  body      String
-  link      String?
-  readAt    DateTime?
-  createdAt DateTime
+  id          String    @id @default(cuid())
+  userId      String
+  type        String
+  title       String
+  body        String
+  link        String?
+  readAt      DateTime?
+  /// 已寄出 Email 的時間（排程寄信；null 表示還沒寄）
+  emailSentAt DateTime?
+  createdAt   DateTime
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -415,4 +419,22 @@ model Notification {
 model AppSetting {
   key   String @id
   value String
+}
+
+/// 場邊報隊者請求加入（FR-7.10）：每人每團一次
+model JoinRequest {
+  id        String    @id @default(cuid())
+  groupId   String
+  userId    String
+  note      String
+  /// PENDING | ACCEPTED | DECLINED | EXPIRED
+  status    String
+  createdAt DateTime
+  decidedAt DateTime?
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id])
+
+  @@unique([groupId, userId])
+  @@index([status])
 }

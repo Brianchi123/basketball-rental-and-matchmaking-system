@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { kioskKey } from "./db";
 import { latestCodeFor, login } from "./helpers";
 
 test.describe("帳號（Phase 2）", () => {
@@ -66,7 +67,9 @@ test.describe("帳號（Phase 2）", () => {
     await expect(page.getByText(/還有 NT\$\d+ 未付款/)).toBeVisible();
   });
 
-  test("政大驗證：非政大信箱被拒 → 取得驗證碼 → 驗證成功 +20 點", async ({ page }) => {
+  test("E2E-7 政大驗證：非政大信箱被拒 → 取得驗證碼 → 驗證成功 +20 點 → 費率變為 NT$10", async ({
+    page,
+  }) => {
     await login(page, "general@demo.test", undefined, "/me/verify-nccu");
     await expect(page.getByRole("heading", { name: "政大驗證" })).toBeVisible();
 
@@ -87,6 +90,12 @@ test.describe("帳號（Phase 2）", () => {
 
     await page.goto("/me");
     await expect(page.getByText("政大", { exact: true })).toBeVisible();
-    await expect(page.getByRole("definition").filter({ hasText: /^20$/ })).toBeVisible();
+    await expect(page.getByRole("definition").filter({ hasText: /^20兌換$/ })).toBeVisible();
+
+    // 費率變為政大會員 NT$10（掃置物櫃 QR 的借球確認頁）
+    const res = await page.request.get(`/api/kiosk/C06?key=${encodeURIComponent(kioskKey("C06"))}`);
+    const token = ((await res.json()) as { token: string }).token;
+    await page.goto(`/k/${token}`);
+    await expect(page.getByText("每 30 分鐘 NT$10")).toBeVisible();
   });
 });

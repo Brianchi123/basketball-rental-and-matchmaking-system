@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { buttonVariants } from "@/components/ui/button";
+import { getCurrentUser } from "@/lib/auth";
 import { now } from "@/lib/clock";
 import { ensureClockSynced } from "@/lib/clock-sync";
 import { prisma } from "@/lib/prisma";
@@ -20,9 +21,10 @@ export async function generateMetadata({
   return { title: court ? court.name : "找不到球場" };
 }
 
-/** 球場詳情（spec.md §8）：球數、人潮、揪團、回報人潮（Phase 8）。 */
+/** 球場詳情（spec.md §8）：球數、人潮、揪團、回報人潮。 */
 export default async function CourtPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
+  const user = await getCurrentUser();
   await ensureClockSynced();
   const court = await getCourtDetail(prisma, code, now());
   if (!court) notFound();
@@ -43,7 +45,7 @@ export default async function CourtPage({ params }: { params: Promise<{ code: st
         </p>
         <h1 className="mt-0.5 text-2xl font-semibold tracking-tight">{court.name}</h1>
       </div>
-      <CourtDetailView initial={court} />
+      <CourtDetailView initial={court} loggedIn={Boolean(user)} />
     </main>
   );
 }

@@ -73,15 +73,23 @@ export function SubmitButton({
   pendingText,
   className,
   variant,
+  disabled,
 }: {
   children: React.ReactNode;
   pendingText?: string;
   className?: string;
   variant?: "default" | "outline" | "secondary" | "ghost" | "destructive";
+  disabled?: boolean;
 }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" size="lg" variant={variant} disabled={pending} className={className}>
+    <Button
+      type="submit"
+      size="lg"
+      variant={variant}
+      disabled={pending || disabled}
+      className={className}
+    >
       {pending ? (
         <>
           <LoaderCircle className="animate-spin" aria-hidden />

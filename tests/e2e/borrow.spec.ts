@@ -95,7 +95,7 @@ test.describe("Kiosk＋借還球＋付款（Phase 4）", () => {
 
       // 9. 個人頁：點數 120 → 123；信用已是上限 100
       await page.goto("/me");
-      await expect(page.getByRole("definition").filter({ hasText: /^123$/ })).toBeVisible();
+      await expect(page.getByRole("definition").filter({ hasText: /^123兌換$/ })).toBeVisible();
       await expect(page.getByText("已歸還").first()).toBeVisible();
     } finally {
       setClockOffset(0);

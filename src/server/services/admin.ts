@@ -10,7 +10,7 @@ import {
   type DamageVerdict,
 } from "@/lib/enums";
 import { taipeiDayRange } from "@/lib/format";
-import { applyCreditChange, creditLevel } from "@/server/services/credit";
+import { applyCreditChange, creditLevel, levelChangeNote } from "@/server/services/credit";
 import { notify } from "@/server/services/notification";
 import { type Db, type Result, fail } from "@/server/types";
 
@@ -145,8 +145,9 @@ export async function setBallStatusByAdmin(
             await tx.payment.update({ where: { id: comp.id }, data: { status: "CANCELLED" } });
           }
         }
+        let restored: Awaited<ReturnType<typeof applyCreditChange>> | null = null;
         if (input.restoreCredit) {
-          await applyCreditChange(tx, {
+          restored = await applyCreditChange(tx, {
             userId: lostBorrow.userId,
             delta: -CREDIT.LOST,
             reason: "LOST_RECOVERED",
@@ -154,6 +155,7 @@ export async function setBallStatusByAdmin(
             refId: lostBorrow.id,
             actorId: input.adminId,
             at: input.at,
+            notifyLevelChange: false, // 等級變化併入下方的尋回通知
           });
         }
         if (input.refundCompensation || input.restoreCredit) {
@@ -165,6 +167,7 @@ export async function setBallStatusByAdmin(
               "管理者已確認找回你借的球。",
               input.refundCompensation && `NT$${BORROW.LOST_COMPENSATION} 賠償已退還／免除。`,
               input.restoreCredit && `信用分數已回補 ${-CREDIT.LOST} 分。`,
+              restored && levelChangeNote(restored),
             ]
               .filter(Boolean)
               .join(""),
@@ -261,6 +264,7 @@ export async function resolveDamageReport(
 
     // 當事人扣分／賠償
     let creditDelta = 0;
+    let levelNote = "";
     let compensation = 0;
     const suspect = report.suspectUserId;
     if (suspect && (input.verdict === "MINOR" || input.verdict === "SEVERE")) {
@@ -273,8 +277,10 @@ export async function resolveDamageReport(
         refId: report.id,
         actorId: input.adminId,
         at: input.at,
+        notifyLevelChange: false, // 等級變化併入下方的判定通知
       });
       creditDelta = r.applied;
+      levelNote = levelChangeNote(r);
       if (severe) {
         compensation = BORROW.DAMAGE_COMPENSATION;
         await tx.payment.create({
@@ -296,7 +302,7 @@ export async function resolveDamageReport(
         title: "損壞判定結果",
         body:
           input.verdict === "MINOR" || input.verdict === "SEVERE"
-            ? `你借過的球經管理者判定為「${DAMAGE_VERDICT_LABELS[input.verdict]}」：信用 ${creditDelta}${compensation ? `，需賠償 NT$${compensation}` : ""}。`
+            ? `你借過的球經管理者判定為「${DAMAGE_VERDICT_LABELS[input.verdict]}」：信用 ${creditDelta}${compensation ? `，需賠償 NT$${compensation}` : ""}。${levelNote}`
             : `你借過的球經管理者判定為「${DAMAGE_VERDICT_LABELS[input.verdict]}」，不會扣分。`,
         link: "/me",
         at: input.at,
@@ -424,6 +430,7 @@ export async function adjustCreditByAdmin(
       note: input.note,
       actorId: input.adminId,
       at: input.at,
+      notifyLevelChange: false,
     });
     if (r.levelBefore !== r.levelAfter) {
       await notify(tx, {
@@ -459,6 +466,7 @@ export async function liftSuspension(
       note: `解除停權：${input.note}`,
       actorId: input.adminId,
       at: input.at,
+      notifyLevelChange: false,
     });
     await notify(tx, {
       userId: input.userId,
