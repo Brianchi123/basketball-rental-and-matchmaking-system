@@ -14,10 +14,12 @@ export async function register() {
   const g = globalThis as unknown as { __schedulerTimer?: ReturnType<typeof setInterval> };
   if (g.__schedulerTimer) return;
   const { POLLING } = await import("@/config/rules");
-  const { runSchedulerNow } = await import("@/lib/scheduler-runner");
+  const { runSchedulerNow, sendEmailsNow } = await import("@/lib/scheduler-runner");
   g.__schedulerTimer = setInterval(() => {
-    runSchedulerNow().catch((e) =>
-      console.error("[scheduler] 執行失敗：", e instanceof Error ? e.message : e),
-    );
+    runSchedulerNow()
+      .catch((e) => console.error("[scheduler] 執行失敗：", e instanceof Error ? e.message : e))
+      // 排程跑完再寄出累積的通知 Email（含排程剛產生的）
+      .then(() => sendEmailsNow())
+      .catch((e) => console.error("[email] 寄送失敗：", e instanceof Error ? e.message : e));
   }, POLLING.SCHEDULER_MS);
 }

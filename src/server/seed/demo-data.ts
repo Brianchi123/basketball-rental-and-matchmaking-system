@@ -4,7 +4,7 @@
  * 費用、扣分、點數一律由 src/config/rules.ts 推算，不寫死。
  */
 import { randomBytes } from "node:crypto";
-import { BORROW, CREDIT, POINTS, type CrowdLevel, type GroupLevel } from "@/config/rules";
+import { BORROW, COUPONS, CREDIT, POINTS, type CrowdLevel, type GroupLevel } from "@/config/rules";
 import type { Prisma } from "@/generated/prisma/client";
 import type { BallStatus, GroupStatus } from "@/lib/enums";
 import { hashPassword } from "@/lib/password";
@@ -141,14 +141,18 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
     });
   }
 
-  // 政大會員：驗證點數＋歷史累積，合計 120 點（spec.md §10）
+  // 政大會員：驗證點數＋歷史累積＋2 次準時還球 −兌換 1 張免費 30 分鐘券，合計 120 點（spec.md §10）
+  const NCCU_ON_TIME_RETURNS = 2;
   await addPoints("nccu", POINTS.NCCU_VERIFIED, "NCCU_VERIFIED", "完成政大驗證", -29 * DAY);
   await addPoints(
     "nccu",
-    120 - POINTS.NCCU_VERIFIED,
+    120 -
+      POINTS.NCCU_VERIFIED -
+      NCCU_ON_TIME_RETURNS * POINTS.ON_TIME_RETURN +
+      COUPONS.FREE_30MIN.cost,
     "CROWD_REPORT",
     "示範資料：歷史累積",
-    -7 * DAY,
+    -20 * DAY,
   );
 
   // ── 球場與球 ─────────────────────────────────────────────────
@@ -211,12 +215,14 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
     borrowedOffset: number;
     usedMin: number;
     condition: "NORMAL" | "DAMAGED";
+    rate?: number;
   }) {
     const courtCode = opts.ballCode.slice(2, 5);
+    const rate = opts.rate ?? BORROW.RATE_GENERAL;
     const borrowedAt = ts(opts.borrowedOffset);
     const dueAt = new Date(borrowedAt.getTime() + BORROW.MAX_BORROW_MIN * MIN);
     const returnedOffset = opts.borrowedOffset + opts.usedMin * MIN;
-    const fee = billingUnits(opts.usedMin) * BORROW.RATE_GENERAL;
+    const fee = billingUnits(opts.usedMin) * rate;
     const borrow = await db.borrow.create({
       data: {
         userId: users[opts.who],
@@ -227,7 +233,7 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
         returnedAt: ts(returnedOffset),
         status: "RETURNED",
         isOverdue: opts.usedMin > BORROW.MAX_BORROW_MIN,
-        rateApplied: BORROW.RATE_GENERAL,
+        rateApplied: rate,
         fee,
         returnCondition: opts.condition,
       },
@@ -463,6 +469,7 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
     },
   ];
 
+  const groupIdByCourt: Record<string, string> = {};
   for (const [gi, g] of groups.entries()) {
     const status: GroupStatus = g.members.length >= g.min ? "FULL" : "RECRUITING";
     const createdAt = ts(-(gi + 2) * HOUR);
@@ -483,6 +490,7 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
         createdAt,
       },
     });
+    groupIdByCourt[g.court] = group.id;
     const entries: Array<[DemoAccountKey, "JOINED" | "WAITLISTED"]> = [
       ...g.members.map((m) => [m, "JOINED"] as [DemoAccountKey, "JOINED"]),
       ...(g.waitlist ?? []).map((w) => [w, "WAITLISTED"] as [DemoAccountKey, "WAITLISTED"]),
@@ -518,6 +526,137 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
       },
     });
   }
+
+  // ── Demo 現成狀態：demo 時間短，開場就能展示，不必現場操作 ─────────
+  // 通知都標成已寄出 Email（重設資料時不會補寄一堆信）
+  async function demoNotice(
+    who: DemoAccountKey,
+    offset: number,
+    n: { type: string; title: string; body: string; link?: string; read?: boolean },
+  ) {
+    await db.notification.create({
+      data: {
+        userId: users[who],
+        type: n.type,
+        title: n.title,
+        body: n.body,
+        link: n.link,
+        readAt: n.read ? ts(offset) : null,
+        emailSentAt: ts(offset),
+        createdAt: ts(offset),
+      },
+    });
+  }
+
+  // 1) 政大阿傑：兩次準時還球的歷史（借用紀錄、「初次借球」徽章、準時達人進度）
+  for (const [i, ballCode] of ["B-C01-02", "B-C02-03"].entries()) {
+    const h = await pastBorrow({
+      who: "nccu",
+      ballCode,
+      borrowedOffset: -(5 - i * 2) * DAY - 3 * HOUR,
+      usedMin: 60,
+      condition: "NORMAL",
+      rate: BORROW.RATE_NCCU,
+    });
+    await db.payment.create({
+      data: {
+        userId: users.nccu,
+        borrowId: h.borrow.id,
+        type: "RENTAL",
+        amount: h.fee,
+        method: "LINEPAY",
+        status: "PAID",
+        paidAt: ts(h.returnedOffset),
+        createdAt: ts(h.returnedOffset),
+      },
+    });
+    // 信用已是上限 100：事件照記（delta 0），點數 +3
+    await db.creditEvent.create({
+      data: {
+        userId: users.nccu,
+        delta: 0,
+        reason: "ON_TIME",
+        refId: h.borrow.id,
+        note: "準時歸還（已達上限）",
+        createdAt: ts(h.returnedOffset),
+      },
+    });
+    await db.pointTransaction.create({
+      data: {
+        userId: users.nccu,
+        delta: POINTS.ON_TIME_RETURN,
+        type: "ON_TIME_RETURN",
+        note: "準時歸還",
+        refId: h.borrow.id,
+        createdAt: ts(h.returnedOffset),
+      },
+    });
+  }
+
+  // 2) 政大阿傑：一張可直接使用的免費 30 分鐘券（付款頁可選用）
+  const coupon = await db.coupon.create({
+    data: {
+      userId: users.nccu,
+      type: "FREE_30MIN",
+      expiresAt: ts(20 * DAY),
+      createdAt: ts(-2 * DAY),
+    },
+  });
+  await db.pointTransaction.create({
+    data: {
+      userId: users.nccu,
+      delta: -COUPONS.FREE_30MIN.cost,
+      type: "REDEEM",
+      note: `兌換${COUPONS.FREE_30MIN.label}`,
+      refId: coupon.id,
+      createdAt: ts(-2 * DAY),
+    },
+  });
+
+  // 上面兩筆準時還球（+3×2）與兌換（−100）直接寫入點數紀錄，餘額一併調整（合計維持 120）
+  await db.user.update({
+    where: { id: users.nccu },
+    data: {
+      points: {
+        increment: NCCU_ON_TIME_RETURNS * POINTS.ON_TIME_RETURN - COUPONS.FREE_30MIN.cost,
+      },
+    },
+  });
+
+  // 3) 路過小明在 A7 額滿團場邊報隊，已附一句話「請求加入」，等發起人控衛阿哲回覆
+  const a7 = groupIdByCourt.C07;
+  const requestNote = "我一個人，打後衛，可以補位";
+  await db.joinRequest.create({
+    data: {
+      groupId: a7,
+      userId: users.general,
+      note: requestNote,
+      status: "PENDING",
+      createdAt: ts(-20 * MIN),
+    },
+  });
+  await demoNotice("player4", -20 * MIN, {
+    type: "JOIN_REQUEST",
+    title: "有人請求加入你的揪團",
+    body: `路過小明 想加入 河堤籃球場 A7 的團：「${requestNote}」。可以到揪團頁「讓他加入」或婉拒。`,
+    link: `/groups/${a7}#requests`,
+  });
+
+  // 4) 政大阿傑：A5 的團成團通知（未讀）與先前付款成功（已讀），鈴鐺一開場就有數字
+  const a5 = groupIdByCourt.C05;
+  await demoNotice("nccu", -30 * MIN, {
+    type: "GROUP_FULL",
+    title: "揪團成團了！",
+    body: "河堤籃球場 A5 的團到成團人數了，準備開打！開打前 15 分鐘系統會嘗試替團隊保留 1 顆球。",
+    link: `/groups/${a5}`,
+  });
+  await demoNotice("nccu", -3 * DAY, {
+    type: "PAYMENT_PAID",
+    title: "付款成功",
+    body: "已付款 NT$20。",
+    link: "/me",
+    read: true,
+  });
 
   return { users, courts };
 }

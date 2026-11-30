@@ -15,15 +15,30 @@ export async function runSchedulerNow() {
   while (g.__schedulerRunning) await g.__schedulerRunning.catch(() => {});
   const run = (async () => {
     await ensureClockSynced({ force: true });
-    const result = await runScheduledTasks(prisma, now());
-    // 排程產生的通知與其他操作累積的通知一起寄出（FR-11.2）
-    await sendPendingEmails(prisma, getEmailAdapter(), now(), getBaseUrl());
-    return result;
+    return runScheduledTasks(prisma, now());
   })();
   g.__schedulerRunning = run;
   try {
     return await run;
   } finally {
     if (g.__schedulerRunning === run) g.__schedulerRunning = null;
+  }
+}
+
+/** 同一個 process 內同時只寄一輪通知 Email。 */
+const mail = globalThis as unknown as { __emailSending?: Promise<unknown> | null };
+
+/**
+ * 寄出累積的通知 Email（FR-11.2）。由背景排程每 30 秒呼叫；
+ * 不放在 runSchedulerNow 裡，時間快轉、手動執行排程不必等寄信。
+ */
+export async function sendEmailsNow() {
+  if (mail.__emailSending) return mail.__emailSending;
+  const run = sendPendingEmails(prisma, getEmailAdapter(), now(), getBaseUrl());
+  mail.__emailSending = run;
+  try {
+    return await run;
+  } finally {
+    if (mail.__emailSending === run) mail.__emailSending = null;
   }
 }

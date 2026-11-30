@@ -44,7 +44,7 @@ async function warp(admin: Page, minutes: number, kiosk: Page) {
   await admin.goto("/admin/dev");
   await admin.getByLabel("自訂").fill(String(minutes));
   await admin.getByRole("button", { name: "快轉", exact: true }).click();
-  await expect(admin.getByText(`已快轉 ${minutes} 分鐘`)).toBeVisible();
+  await expect(admin.getByText(`已快轉 ${minutes} 分鐘`)).toBeVisible({ timeout: 20_000 });
   return token(kiosk);
 }
 

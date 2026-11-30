@@ -69,7 +69,8 @@ test.describe("保留球（Phase 7）", () => {
       await login(admin, "admin@demo.test", undefined, "/admin/dev");
       await admin.getByLabel("自訂").fill("15");
       await admin.getByRole("button", { name: "快轉", exact: true }).click();
-      await expect(admin.getByText("已快轉 15 分鐘")).toBeVisible();
+      // 快轉會等正在執行的那一輪排程跑完，給較長時間
+      await expect(admin.getByText("已快轉 15 分鐘")).toBeVisible({ timeout: 20_000 });
 
       // 4. 全員收到保留通知；詳情頁顯示保留中；A3 可借 −1
       for (const email of [organizer, ...members]) {

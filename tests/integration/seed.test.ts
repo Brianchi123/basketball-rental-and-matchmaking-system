@@ -169,6 +169,44 @@ describe("種子資料（spec.md §10）", () => {
     }
   });
 
+  it("Demo 現成狀態：政大阿傑有借還紀錄、可用優惠券與未讀通知；A7 有一筆待回覆的請求加入", async () => {
+    const uid = async (k: keyof typeof DEMO_ACCOUNTS) =>
+      (await prisma.user.findUniqueOrThrow({ where: { email: DEMO_ACCOUNTS[k].email } })).id;
+    const nccu = await uid("nccu");
+    expect(await prisma.borrow.count({ where: { userId: nccu, status: "RETURNED" } })).toBe(2);
+    expect(
+      await prisma.coupon.findMany({
+        where: { userId: nccu, usedAt: null },
+        select: { type: true },
+      }),
+    ).toEqual([{ type: "FREE_30MIN" }]);
+    // 點數紀錄加總等於餘額
+    const sum = await prisma.pointTransaction.aggregate({
+      where: { userId: nccu },
+      _sum: { delta: true },
+    });
+    expect(sum._sum.delta).toBe(120);
+    expect(await prisma.notification.count({ where: { userId: nccu, readAt: null } })).toBe(1);
+
+    const req = await prisma.joinRequest.findFirstOrThrow({
+      include: { group: { include: { court: true } }, user: true },
+    });
+    expect(req).toMatchObject({ status: "PENDING" });
+    expect(req.group.court.code).toBe("C07");
+    expect(req.user.email).toBe(DEMO_ACCOUNTS.general.email);
+    const member = await prisma.groupMember.findUniqueOrThrow({
+      where: { groupId_userId: { groupId: req.groupId, userId: req.userId } },
+    });
+    expect(member.status).toBe("WAITLISTED");
+    expect(
+      await prisma.notification.count({
+        where: { userId: await uid("player4"), type: "JOIN_REQUEST", readAt: null },
+      }),
+    ).toBe(1);
+    // 種子通知都已標成寄過 Email，重設時不會補寄
+    expect(await prisma.notification.count({ where: { emailSentAt: null } })).toBe(0);
+  });
+
   it("有數筆人潮回報", async () => {
     expect(await prisma.crowdReport.count()).toBeGreaterThanOrEqual(3);
   });
