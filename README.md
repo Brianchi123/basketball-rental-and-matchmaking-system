@@ -21,11 +21,42 @@ npm run dev                 # http://localhost:3000
 
 Demo 時讓手機連得到筆電：手機與筆電連同一個網路，執行 `npm run dev:lan`。`.env` 的 `BASE_URL="auto"` 會讓 Kiosk QR 自動使用筆電目前的區網 IP（換網路、改用熱點都不用改設定）；筆電也請用終端機顯示的 Network 網址開啟。
 
+### 讓手機連線的兩種方式
+
+| | `npm run dev:lan`（區網） | `npm run dev:tunnel`（cloudflared 公開通道） |
+|---|---|---|
+| 誰連得到 | 與筆電在**同一個 Wi‑Fi／熱點**的裝置 | **任何網路**的裝置（評審用自己的 4G 也可以） |
+| 網址 | `http://<區網IP>:3000`（終端機的 Network 網址） | `https://<隨機>.trycloudflare.com`（每次啟動都不同） |
+| 需要 | 無 | 安裝 cloudflared；筆電要全程開著、連網 |
+| 適合 | 自己操作 demo（最穩定） | 讓評審或組員用自己的手機試用 |
+
+### 用 cloudflared 公開給其他網路的裝置
+
+[cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) 的 quick tunnel 免費、不需要註冊帳號：它在 Cloudflare 開一個公開的 https 網址，把連線轉到筆電上的 dev server。系統仍然跑在筆電上。
+
+```bash
+brew install cloudflared    # 第一次才需要（macOS）
+npm run dev:tunnel          # 建立通道並啟動 dev server
+```
+
+1. 啟動後終端機會印出公開網址，例如 `https://xxxx-xxxx.trycloudflare.com`，以及置物櫃網址列表頁 `/admin/kiosks`。`dev:tunnel` 會自動把 `BASE_URL` 設成這個網址，Kiosk QR 也會指向它，**不用改 `.env`**。
+2. 筆電與手機**都用這個公開網址**開啟（不要用 localhost）：用 `admin@demo.test` 登入 `/admin/kiosks`，按「開啟」把 Kiosk 全螢幕，手機相機掃 QR 即可。
+3. 結束時在終端機按 `Ctrl+C`，通道與 dev server 會一起關閉。
+
+注意事項：
+
+- **網址是公開的**：任何拿到網址的人都能用 demo 帳號（含管理者、時間快轉）登入。只在 demo 時開啟，不要貼到公開的地方，結束立刻關閉。
+- 通道剛建立時可能要等 10–30 秒才連得上；若筆電自己開出現「找不到伺服器」，多半是本機 DNS 還沒更新，等一下或改用手機開即可。
+- `dev:tunnel` 預設使用 port 3000；若已有 `npm run dev` 在跑，改用 `PORT=3001 npm run dev:tunnel`（兩者使用不同的建置資料夾，可以同時執行）。
+- 每次啟動網址都不同；quick tunnel 僅供測試、demo 使用，沒有可用性保證。現場網路不穩時，改用手機熱點＋`npm run dev:lan`。
+
 ## 常用指令
 
 | 指令 | 說明 |
 |---|---|
 | `npm run dev` | 開發伺服器 |
+| `npm run dev:lan` | 開發伺服器，允許同一網路的手機連線 |
+| `npm run dev:tunnel` | 用 cloudflared 建立公開 https 網址，任何網路都能連（見上方說明） |
 | `npm run build` | 正式建置 |
 | `npm run lint` / `npm run typecheck` | ESLint／TypeScript 檢查 |
 | `npm run format` | Prettier 排版 |
@@ -55,8 +86,8 @@ Demo 時讓手機連得到筆電：手機與筆電連同一個網路，執行 `n
 
 ## Demo：掃碼借還球
 
-1. `npm run db:seed` 會印出 10 個 Kiosk 網址（`/kiosk/C01?key=…`），用筆電全螢幕開啟其中一個（建議 1280×800）。
-2. 手機與筆電連同一個網路，以 `npm run dev:lan` 啟動（`BASE_URL="auto"` 會自動使用區網 IP）。
+1. 以 `npm run dev:lan`（同一網路）或 `npm run dev:tunnel`（任何網路）啟動。
+2. 用 `admin@demo.test` 登入後台「置物櫃」頁（`/admin/kiosks`），按「開啟」把其中一座 Kiosk 全螢幕（建議 1280×800）。`npm run db:seed` 也會在終端機印出 10 個 Kiosk 網址。
 3. 手機相機掃 Kiosk 上的 QR → 登入 → 確認借球 → Kiosk 顯示「第 N 格已開啟」。
 4. 還球：再掃一次同一個 Kiosk → 選球況 → 確認還球 → 模擬付款頁（LINE Pay／悠遊卡皆為模擬）。
 5. 相機掃不到時，手機開 `/scan`（頂部列的 QR 圖示）輸入 Kiosk 上的 6 碼代碼。
@@ -105,7 +136,7 @@ Demo 時讓手機連得到筆電：手機與筆電連同一個網路，執行 `n
 
 ## Demo 前檢查清單（spec.md §11.4）
 
-- [ ] 手機與筆電在同一網路（校園 Wi-Fi 若隔離裝置，改用手機熱點），`BASE_URL="auto"`，以 `npm run dev:lan` 啟動
+- [ ] 手機與筆電在同一網路（校園 Wi-Fi 若隔離裝置，改用手機熱點），`BASE_URL="auto"`，以 `npm run dev:lan` 啟動；要讓其他網路的裝置使用時改用 `npm run dev:tunnel`，並確認公開網址在手機（4G）上打得開
 - [ ] 手機相機掃 Kiosk QR 可開啟頁面
 - [ ] 鏡頭失敗時可用 `/scan` 手動代碼
 - [ ] 地圖圖磚載入正常（需網路）

@@ -16,6 +16,7 @@ const eslintConfig = [
       "node_modules/**",
       ".next/**",
       ".next-e2e/**",
+      ".next-tunnel/**",
       "out/**",
       "build/**",
       "coverage/**",

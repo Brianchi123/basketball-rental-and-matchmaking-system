@@ -1,6 +1,7 @@
 node_modules
 .next
 .next-e2e
+.next-tunnel
 src/generated
 prisma/migrations
 coverage
