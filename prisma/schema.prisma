@@ -293,6 +293,9 @@ model Group {
   /// 第一次成團通知的時間（之後人數掉下又補滿不再重複通知）
   fullNotifiedAt     DateTime?
   rainNotifiedAt     DateTime?
+  /// 最近一次查到的降雨機率（%）與查詢時間（FR-13.1，開打前 3 小時內每輪排程更新）
+  rainProbability    Int?
+  rainCheckedAt      DateTime?
   cancelledAt        DateTime?
   endedAt            DateTime?
   createdAt          DateTime

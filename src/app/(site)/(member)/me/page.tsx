@@ -1,4 +1,4 @@
-import { ChevronRight, CircleAlert, LogOut } from "lucide-react";
+import { Award, ChevronRight, CircleAlert, LogOut } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { NccuBadge } from "@/components/nccu-badge";
@@ -17,6 +17,7 @@ import {
 import { formatDate, formatDateTime, formatNT } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { CREDIT_LEVEL_LABELS, type CreditLevel } from "@/server/services/credit";
+import { getBadges } from "@/server/services/badges";
 import { getProfile } from "@/server/services/profile";
 import { logoutAction } from "../../(auth)/actions";
 
@@ -36,7 +37,10 @@ const LEVEL_NOTE: Record<CreditLevel, string | null> = {
 
 export default async function MePage() {
   const sessionUser = await requireUser("/me");
-  const p = await getProfile(prisma, sessionUser.id, now());
+  const [p, badges] = await Promise.all([
+    getProfile(prisma, sessionUser.id, now()),
+    getBadges(prisma, sessionUser.id),
+  ]);
   const { user, credit } = p;
   const levelNote = LEVEL_NOTE[credit.level];
 
@@ -102,6 +106,38 @@ export default async function MePage() {
             {levelNote}
           </p>
         )}
+      </section>
+
+      <section aria-labelledby="badges-title">
+        <h2 id="badges-title" className="border-b pb-2 text-lg font-semibold">
+          徽章{" "}
+          <span className="tabular text-muted-foreground font-normal">
+            {badges.filter((b) => b.earned).length} / {badges.length}
+          </span>
+        </h2>
+        <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {badges.map((b) => (
+            <li
+              key={b.key}
+              className={`grid justify-items-center gap-1 rounded-xl border px-2 py-3 text-center ${b.earned ? "border-primary/30 bg-primary/5" : ""}`}
+            >
+              <Award
+                className={`size-7 ${b.earned ? "text-primary" : "text-muted-foreground/50"}`}
+                aria-hidden
+              />
+              <span className={`font-medium ${b.earned ? "" : "text-muted-foreground"}`}>
+                {b.label}
+                <span className="sr-only">{b.earned ? "（已獲得）" : "（未獲得）"}</span>
+              </span>
+              <span className="text-muted-foreground text-sm">{b.hint}</span>
+              {!b.earned && b.goal > 1 && (
+                <span className="text-muted-foreground tabular text-sm">
+                  {b.progress} / {b.goal}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
       </section>
 
       {p.debts.length > 0 && (

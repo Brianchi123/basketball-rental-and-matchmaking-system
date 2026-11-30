@@ -22,6 +22,7 @@ import {
   resolveDamageAction,
   runSchedulerAction,
   setBallStatusAction,
+  setRainAction,
   timeWarpAction,
 } from "./actions";
 
@@ -276,6 +277,42 @@ export function TimeWarpForm() {
       <FieldError state={state} name="minutes" />
       <FormMessage state={state} />
     </div>
+  );
+}
+
+export function RainForm({ current, provider }: { current: number; provider: "mock" | "cwa" }) {
+  const [state, action] = useActionState(setRainAction, initialFormState);
+  if (provider === "cwa") {
+    return (
+      <p className="text-muted-foreground text-sm">
+        已設定 CWA_API_KEY，使用中央氣象署的實際降雨機率；假降雨機率不會生效。
+      </p>
+    );
+  }
+  return (
+    <form action={action} className="grid gap-2">
+      <div className="flex items-end gap-2">
+        <div className="grid gap-1.5">
+          <Label htmlFor="probability" className="text-sm">
+            降雨機率（%）
+          </Label>
+          <Input
+            id="probability"
+            name="probability"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={100}
+            defaultValue={state.values?.probability ?? String(current)}
+            className="w-28"
+          />
+        </div>
+        <SubmitButton variant="outline" pendingText="設定中…">
+          設定並執行排程
+        </SubmitButton>
+      </div>
+      <FormMessage state={state} />
+    </form>
   );
 }
 

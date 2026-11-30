@@ -235,7 +235,26 @@ export const WEATHER = {
   RAIN_CHECK_BEFORE_HOURS: 3,
   /** 降雨機率門檻（%） */
   RAIN_PROBABILITY_THRESHOLD: 60,
+  /** 中央氣象署開放資料：臺北市各區未來 3 天預報 */
+  CWA_DATASET: "F-D0047-061",
+  /** 球場所在行政區（政大旁河堤） */
+  CWA_LOCATION: "文山區",
+  /** 氣象署資料快取（分鐘） */
+  CWA_CACHE_MIN: 30,
+  /** 呼叫氣象署 API 逾時（毫秒） */
+  CWA_TIMEOUT_MS: 5000,
+  /** 氣象署呼叫失敗後，幾分鐘內不再重試（避免每個揪團都等逾時、拖慢排程） */
+  CWA_FAILURE_BACKOFF_MIN: 5,
 } as const;
+
+// ── FR-13.2 徽章 ────────────────────────────────────────────────
+export const BADGES = {
+  FIRST_BORROW: { label: "初次借球", goal: 1, hint: "借第一顆球" },
+  ON_TIME_10: { label: "準時達人", goal: 10, hint: "累積準時還球 10 次" },
+  CROWD_REPORTER_10: { label: "人潮情報員", goal: 10, hint: "回報人潮 10 次" },
+  ORGANIZER_5: { label: "揪團王", goal: 5, hint: "發起的揪團成團 5 次" },
+} as const;
+export type BadgeKey = keyof typeof BADGES;
 
 // ── 一般 ────────────────────────────────────────────────────────
 export const APP = {

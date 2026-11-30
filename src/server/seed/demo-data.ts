@@ -478,6 +478,8 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
         note: g.note,
         wantReserve: g.wantReserve,
         status,
+        // 已成團的種子團視為已發過成團通知（之後人數變動不重複通知；也計入「揪團王」徽章）
+        fullNotifiedAt: status === "FULL" ? createdAt : null,
         createdAt,
       },
     });

@@ -1,4 +1,5 @@
-import { GROUP, GROUP_LEVEL_LABELS, GROUP_LEVELS, type GroupLevel } from "@/config/rules";
+import { GROUP, GROUP_LEVEL_LABELS, GROUP_LEVELS, WEATHER, type GroupLevel } from "@/config/rules";
+import { isRainy, notifyRainAlert } from "@/server/services/rain";
 import { formatDateTime, taipeiDayRange } from "@/lib/format";
 import { notify } from "@/server/services/notification";
 import { publicUserSelect } from "@/server/public-user";
@@ -107,6 +108,8 @@ export async function getGroupDetail(db: Db, groupId: string, viewerId: string |
       status: true,
       organizerId: true,
       courtId: true,
+      rainProbability: true,
+      rainCheckedAt: true,
       court: { select: { code: true, name: true } },
       members: {
         where: { status: { in: ACTIVE_MEMBER } },
@@ -176,6 +179,17 @@ export async function getGroupDetail(db: Db, groupId: string, viewerId: string |
     /** 現在退出會被記為臨時退出 */
     lateWithdrawNow: start > t && start - t <= GROUP.LATE_WITHDRAW_HOURS * HOUR_MS,
     canJoin: active && start > t,
+    /** 降雨提示（FR-13.1）：開打前 3 小時內查到的降雨機率 ≥ 門檻才有值 */
+    rainProbability:
+      active &&
+      start > t &&
+      isRainy(g.rainProbability) &&
+      start - t <= WEATHER.RAIN_CHECK_BEFORE_HOURS * HOUR_MS &&
+      g.rainCheckedAt !== null &&
+      g.rainCheckedAt.getTime() >= start - WEATHER.RAIN_CHECK_BEFORE_HOURS * HOUR_MS &&
+      g.rainCheckedAt.getTime() <= t
+        ? g.rainProbability
+        : null,
     /** 發起人現在可以按「多收 1 人」（FR-7.9） */
     canAddExtra:
       isOrganizer &&
@@ -476,6 +490,8 @@ function joinInTx(
         durationMin: true,
         maxPlayers: true,
         organizerId: true,
+        rainNotifiedAt: true,
+        rainProbability: true,
         court: { select: { name: true } },
       },
     });
@@ -519,6 +535,17 @@ function joinInTx(
     } else {
       await tx.groupMember.create({
         data: { groupId: g.id, userId: input.userId, status, joinedAt: input.at },
+      });
+    }
+    // 降雨提醒已經發過：晚報名（加入或場邊報隊）的人也要收到（FR-13.1 通知已報名者）
+    if (g.rainNotifiedAt && isRainy(g.rainProbability)) {
+      await notifyRainAlert(tx, {
+        userId: input.userId,
+        groupId: g.id,
+        courtName: g.court.name,
+        startAt: g.startAt,
+        probability: g.rainProbability!,
+        at: input.at,
       });
     }
 

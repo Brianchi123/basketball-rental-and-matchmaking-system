@@ -2,6 +2,7 @@
 
 import {
   ChevronLeft,
+  CloudRain,
   CircleCheck,
   Crown,
   MapPin,
@@ -192,6 +193,13 @@ export function GroupDetailView({
         </Link>
         {active && <ShareButton title={`${g.court.name} ${formatDateTime(start)} 揪團`} />}
       </header>
+
+      {g.rainProbability !== null && (
+        <p className="flex items-start gap-2 rounded-xl bg-sky-50 px-4 py-3 text-[15px] text-sky-950 ring-1 ring-sky-700/15">
+          <CloudRain className="mt-0.5 size-4 shrink-0" aria-hidden />
+          開打時的降雨機率 {g.rainProbability}%，出門前看一下天氣；要改期可以和團友討論。
+        </p>
+      )}
 
       <FormMessage state={message} />
 

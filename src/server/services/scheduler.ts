@@ -7,6 +7,8 @@ import { deleteExpiredKioskTokens } from "@/server/services/kiosk";
 import { notify, notifyAdmins } from "@/server/services/notification";
 import { expireStartedJoinRequests } from "@/server/services/group";
 import { expireReservations, runAutoReservations } from "@/server/services/reservation";
+import { getWeatherProvider, type WeatherProvider } from "@/lib/weather";
+import { runRainAlerts } from "@/server/services/rain";
 import type { Db } from "@/server/types";
 
 /**
@@ -29,11 +31,16 @@ export interface SchedulerResult {
   groupsEnded: number;
   restored: number;
   couponReminders: number;
+  rainAlerts: number;
   tokensDeleted: number;
   sessionsDeleted: number;
 }
 
-export async function runScheduledTasks(db: Db, at: Date): Promise<SchedulerResult> {
+export async function runScheduledTasks(
+  db: Db,
+  at: Date,
+  weather: WeatherProvider = getWeatherProvider(db),
+): Promise<SchedulerResult> {
   const result: SchedulerResult = {
     dueReminders: 0,
     overdueMarked: 0,
@@ -45,6 +52,7 @@ export async function runScheduledTasks(db: Db, at: Date): Promise<SchedulerResu
     groupsEnded: 0,
     restored: 0,
     couponReminders: 0,
+    rainAlerts: 0,
     tokensDeleted: 0,
     sessionsDeleted: 0,
   };
@@ -267,7 +275,8 @@ export async function runScheduledTasks(db: Db, at: Date): Promise<SchedulerResu
     result.couponReminders++;
   }
 
-  // 8. 降雨提醒：Phase 9 加入
+  // 8. 降雨提醒：開打前 3 小時內、降雨機率 ≥ 60%（FR-13.1）
+  result.rainAlerts = (await runRainAlerts(db, weather, at)).notified;
 
   // 9. 清除過期 KioskToken 與 session
   result.tokensDeleted = await deleteExpiredKioskTokens(db, at);
@@ -288,6 +297,7 @@ export function summarizeScheduler(r: SchedulerResult): string {
     r.groupsEnded && `揪團結束 ${r.groupsEnded}`,
     r.restored && `停權恢復 ${r.restored}`,
     r.couponReminders && `優惠券提醒 ${r.couponReminders}`,
+    r.rainAlerts && `降雨提醒 ${r.rainAlerts}`,
   ].filter(Boolean);
   return parts.length ? parts.join("、") : "沒有需要處理的項目";
 }

@@ -11,6 +11,7 @@ import { DAMAGE_VERDICTS } from "@/lib/enums";
 import { isDevToolsEnabled } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
 import { runSchedulerNow } from "@/lib/scheduler-runner";
+import { setMockRainProbability } from "@/lib/weather";
 import {
   ADMIN_SETTABLE_STATUSES,
   adjustCreditByAdmin,
@@ -183,6 +184,31 @@ export async function timeWarpAction(_prev: FormState, formData: FormData): Prom
   return {
     status: "success",
     message: `${parsed.data.mode === "reset" ? "已回到真實時間" : `已快轉 ${parsed.data.minutes} 分鐘`}。排程：${summarizeScheduler(r)}`,
+  };
+}
+
+const rainSchema = z.object({
+  probability: z.coerce
+    .number({ error: "請輸入 0–100" })
+    .int("請輸入整數")
+    .min(0, "請輸入 0–100")
+    .max(100, "請輸入 0–100"),
+});
+
+/** 設定假降雨機率（MockWeatherProvider，FR-13.1），並立即執行一次排程讓提醒生效。 */
+export async function setRainAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const me = await admin();
+  if (!me) return FORBIDDEN;
+  if (!isDevToolsEnabled())
+    return { status: "error", message: "開發工具未啟用（ENABLE_DEV_TOOLS）" };
+  const parsed = rainSchema.safeParse({ probability: formData.get("probability") });
+  if (!parsed.success) return fieldError(parsed.error);
+  await setMockRainProbability(prisma, parsed.data.probability);
+  const r = await runSchedulerNow();
+  revalidatePath("/", "layout");
+  return {
+    status: "success",
+    message: `假降雨機率設為 ${parsed.data.probability}%，已執行排程：${summarizeScheduler(r)}`,
   };
 }
 
