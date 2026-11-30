@@ -9,7 +9,16 @@ const STATUS_STYLE: Record<GroupStatus, string> = {
   ENDED: "bg-muted text-muted-foreground",
 };
 
-export function GroupStatusBadge({ status, isLive }: { status: string; isLive?: boolean }) {
+export function GroupStatusBadge({
+  status,
+  isLive,
+  isCapped,
+}: {
+  status: string;
+  isLive?: boolean;
+  /** 已成團且達人數上限 → 顯示「額滿」 */
+  isCapped?: boolean;
+}) {
   if (isLive && (status === "RECRUITING" || status === "FULL")) {
     return (
       <span className="bg-foreground text-background rounded-md px-2 py-0.5 text-sm font-medium">
@@ -21,7 +30,9 @@ export function GroupStatusBadge({ status, isLive }: { status: string; isLive?: 
     <span
       className={`rounded-md px-2 py-0.5 text-sm font-medium ${STATUS_STYLE[status as GroupStatus] ?? ""}`}
     >
-      {GROUP_STATUS_LABELS[status as GroupStatus] ?? status}
+      {status === "FULL" && isCapped
+        ? "額滿"
+        : (GROUP_STATUS_LABELS[status as GroupStatus] ?? status)}
     </span>
   );
 }
@@ -34,26 +45,35 @@ export function LevelChip({ level }: { level: string }) {
   );
 }
 
-/** 人數：「3 / 4 人」＋候補數；差 1 人時強調。 */
+/**
+ * 人數：「目前 / 上限 人」；成團人數與上限不同時標出「N 人成團」，
+ * 差 1 人成團時強調；有人場邊報隊時顯示人數。
+ */
 export function Headcount({
   joined,
-  target,
+  min,
+  max,
   waitlist,
 }: {
   joined: number;
-  target: number;
+  min: number;
+  max: number;
   waitlist: number;
 }) {
-  const short = target - joined;
+  const short = min - joined;
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-2">
       <span className="flex items-baseline gap-1">
         <Users className="text-muted-foreground size-4 self-center" aria-hidden />
         <span className="tabular text-lg font-semibold">{joined}</span>
-        <span className="text-muted-foreground tabular">/ {target} 人</span>
+        <span className="text-muted-foreground tabular">/ {max} 人</span>
       </span>
-      {short === 1 && <span className="text-primary text-sm font-medium">差 1 人成團</span>}
-      {waitlist > 0 && <span className="text-muted-foreground text-sm">候補 {waitlist}</span>}
+      {short === 1 ? (
+        <span className="text-primary text-sm font-medium">差 1 人成團</span>
+      ) : (
+        min < max && <span className="text-muted-foreground tabular text-sm">{min} 人成團</span>
+      )}
+      {waitlist > 0 && <span className="text-muted-foreground text-sm">場邊報隊 {waitlist}</span>}
     </span>
   );
 }

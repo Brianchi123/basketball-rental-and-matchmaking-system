@@ -81,10 +81,12 @@ export function CourtDetailView({ initial }: { initial: CourtDetail }) {
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="tabular font-semibold">
-                      {g.joinedCount} / {g.targetPlayers} 人
+                      {g.joinedCount} / {g.maxPlayers} 人
                     </p>
                     <p className="text-muted-foreground text-sm">
-                      {GROUP_STATUS_LABELS[g.status as GroupStatus]}
+                      {g.status === "FULL" && g.isCapped
+                        ? "額滿"
+                        : GROUP_STATUS_LABELS[g.status as GroupStatus]}
                     </p>
                   </div>
                 </Link>

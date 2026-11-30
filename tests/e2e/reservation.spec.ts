@@ -43,12 +43,12 @@ test.describe("保留球（Phase 7）", () => {
       await page.goto("/");
       const before = Number(await marker(page, "A3").textContent());
 
-      // 1. A 發起揪團：C03、30 分鐘後、目標 4 人、勾選保留
+      // 1. A 發起揪團：C03、30 分鐘後、成團 4 人、勾選保留
       await login(page, organizer, undefined, "/groups/new?court=C03");
       await expect(page.getByLabel("球場")).toHaveValue("C03");
       await page.getByLabel("開始時間").fill(taipeiLocal(Date.now() + 30 * MIN));
       await page.getByText("1 小時", { exact: true }).click();
-      await page.getByLabel("目標人數（含自己）").fill("4");
+      await page.getByLabel("成團人數").fill("4");
       await page.getByText("希望保留球", { exact: true }).click();
       await page.getByRole("button", { name: "發起揪團" }).click();
       await expect(page).toHaveURL(/\/groups\/[^/?]+\?created=1/, { timeout: 20_000 });
@@ -63,7 +63,7 @@ test.describe("保留球（Phase 7）", () => {
         await m.page.getByRole("button", { name: "加入揪團" }).click();
         await expect(m.page.getByText("加入成功，到時候球場見！")).toBeVisible();
       }
-      await expect(page.getByText("已成團")).toBeVisible({ timeout: 7_000 });
+      await expect(page.getByText("額滿", { exact: true })).toBeVisible({ timeout: 7_000 });
 
       // 3. 管理者快轉 15 分鐘（快轉後立即執行排程）
       await login(admin, "admin@demo.test", undefined, "/admin/dev");

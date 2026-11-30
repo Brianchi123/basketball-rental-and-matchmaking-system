@@ -102,7 +102,7 @@ test.describe("地圖與球場資訊（Phase 3）", () => {
     await page.goto("/courts/C07");
     await expect(page.getByRole("heading", { level: 1, name: "河堤籃球場 A7" })).toBeVisible();
     await expect(page.getByText("4 / 4 人")).toBeVisible();
-    await expect(page.getByText("已成團")).toBeVisible();
+    await expect(page.getByText("額滿", { exact: true })).toBeVisible();
 
     await page.goto("/courts/C99");
     await expect(page.getByText(/404|找不到/)).toBeVisible();

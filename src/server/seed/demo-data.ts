@@ -387,7 +387,10 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
     court: string;
     startAt: Date;
     durationMin: number;
-    target: number;
+    /** 成團人數 */
+    min: number;
+    /** 人數上限（省略時等於成團人數） */
+    max?: number;
     level: GroupLevel;
     note: string;
     wantReserve: boolean;
@@ -401,9 +404,10 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
       court: "C02",
       startAt: half(3 * HOUR),
       durationMin: 120,
-      target: 6,
+      min: 4,
+      max: 6,
       level: "CASUAL",
-      note: "下班後隨便打，歡迎新朋友",
+      note: "下班後打 3v3，4 人到就先開打，歡迎新朋友",
       wantReserve: false,
       organizer: "player1",
       members: ["player1", "player2"],
@@ -413,7 +417,7 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
       court: "C04",
       startAt: half(5 * HOUR),
       durationMin: 90,
-      target: 4,
+      min: 4,
       level: "INTERMEDIATE",
       note: "打半場 2v2，再一位就成團！",
       wantReserve: true,
@@ -424,7 +428,8 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
       court: "C06",
       startAt: half(DAY + 2 * HOUR),
       durationMin: 60,
-      target: 10,
+      min: 6,
+      max: 10,
       level: "BEGINNER",
       note: "新手友善，慢慢打",
       wantReserve: false,
@@ -436,7 +441,7 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
       court: "C05",
       startAt: new Date(Math.ceil((t0 + 20 * MIN) / MIN) * MIN),
       durationMin: 90,
-      target: 4,
+      min: 4,
       level: "INTERMEDIATE",
       note: "人到齊了，準備開打！",
       wantReserve: true,
@@ -444,11 +449,11 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
       members: ["nccu", "player5", "player6", "player2"],
     },
     {
-      // 已滿團並有候補
+      // 額滿並有人場邊報隊
       court: "C07",
       startAt: half(2 * DAY),
       durationMin: 120,
-      target: 4,
+      min: 4,
       level: "ADVANCED",
       note: "強度高，全場跑起來",
       wantReserve: false,
@@ -459,7 +464,7 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
   ];
 
   for (const [gi, g] of groups.entries()) {
-    const status: GroupStatus = g.members.length >= g.target ? "FULL" : "RECRUITING";
+    const status: GroupStatus = g.members.length >= g.min ? "FULL" : "RECRUITING";
     const createdAt = ts(-(gi + 2) * HOUR);
     const group = await db.group.create({
       data: {
@@ -467,7 +472,8 @@ export async function seedDemoData(db: Db, at: Date): Promise<SeedResult> {
         courtId: courtIds[g.court],
         startAt: g.startAt,
         durationMin: g.durationMin,
-        targetPlayers: g.target,
+        minPlayers: g.min,
+        maxPlayers: g.max ?? g.min,
         level: g.level,
         note: g.note,
         wantReserve: g.wantReserve,

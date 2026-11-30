@@ -11,6 +11,7 @@ import { ensureClockSynced } from "@/lib/clock-sync";
 import { prisma } from "@/lib/prisma";
 import { createGroupSchema, noteSchema } from "@/lib/validation/group";
 import {
+  addExtraSlot,
   cancelGroup,
   createGroup,
   joinGroup,
@@ -36,7 +37,8 @@ export async function createGroupAction(_prev: FormState, formData: FormData): P
     "courtCode",
     "startAt",
     "durationMin",
-    "targetPlayers",
+    "minPlayers",
+    "maxPlayers",
     "level",
     "note",
   ]);
@@ -73,7 +75,7 @@ export async function joinGroupAction(_prev: FormState, formData: FormData): Pro
     message:
       r.status === "JOINED"
         ? "加入成功，到時候球場見！"
-        : `已加入候補（第 ${r.position} 位），有人退出會自動遞補並通知你。`,
+        : `已在場邊報隊（第 ${r.position} 位），有空位會自動遞補並通知你。`,
   };
 }
 
@@ -111,6 +113,23 @@ export async function reserveNowAction(_prev: FormState, formData: FormData): Pr
   };
 }
 
+export async function addExtraAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await getCurrentUser();
+  if (!user) return NOT_LOGGED_IN;
+  const id = idSchema.safeParse(formData.get("groupId"));
+  if (!id.success) return { status: "error", message: "找不到這個揪團" };
+  await ensureClockSynced();
+  const r = await addExtraSlot(prisma, { groupId: id.data, userId: user.id, at: now() });
+  if (!r.ok) return { status: "error", message: r.message };
+  refresh(id.data);
+  return {
+    status: "success",
+    message: r.promotedUserId
+      ? `人數上限改為 ${r.maxPlayers} 人，場邊報隊第 1 位已經遞補上場。`
+      : `人數上限改為 ${r.maxPlayers} 人。`,
+  };
+}
+
 export async function cancelGroupAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const user = await getCurrentUser();
   if (!user) return NOT_LOGGED_IN;
@@ -120,7 +139,7 @@ export async function cancelGroupAction(_prev: FormState, formData: FormData): P
   const r = await cancelGroup(prisma, { groupId: id.data, userId: user.id, at: now() });
   if (!r.ok) return { status: "error", message: r.message };
   refresh(id.data);
-  return { status: "success", message: "揪團已取消，已通知所有成員與候補。" };
+  return { status: "success", message: "揪團已取消，已通知所有成員與場邊報隊的人。" };
 }
 
 export async function updateNoteAction(_prev: FormState, formData: FormData): Promise<FormState> {

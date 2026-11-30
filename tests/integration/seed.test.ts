@@ -120,7 +120,7 @@ describe("種子資料（spec.md §10）", () => {
 
     const recruiting = groups.filter((g) => g.status === "RECRUITING");
     expect(recruiting).toHaveLength(3);
-    expect(recruiting.some((g) => g.targetPlayers - joined(g) === 1)).toBe(true);
+    expect(recruiting.some((g) => g.minPlayers - joined(g) === 1)).toBe(true);
 
     const full = groups.filter((g) => g.status === "FULL");
     expect(full).toHaveLength(2);
@@ -132,7 +132,7 @@ describe("種子資料（spec.md §10）", () => {
 
     for (const g of groups) {
       // 狀態與人數一致；發起人是成員；全部在未來
-      expect(g.status === "FULL").toBe(joined(g) >= g.targetPlayers);
+      expect(g.status === "FULL").toBe(joined(g) >= g.minPlayers);
       expect(g.members.some((m) => m.userId === g.organizerId && m.status === "JOINED")).toBe(true);
       expect(g.startAt.getTime()).toBeGreaterThan(AT.getTime());
     }

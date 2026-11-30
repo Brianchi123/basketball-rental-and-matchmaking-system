@@ -33,7 +33,7 @@ export default async function NewGroupPage({
     <main className="mx-auto w-full max-w-md px-4 pt-5 pb-16">
       <h1 className="text-2xl font-semibold tracking-tight">發起揪團</h1>
       <p className="text-muted-foreground mt-1.5 text-[15px]">
-        設好時間地點，人數到齊就成團。你會自動算一個人。
+        設好時間地點，到成團人數就成團。你會自動算一個人。
       </p>
       <CreateGroupForm
         courts={courts.map((c) => ({ code: c.code, name: c.name }))}

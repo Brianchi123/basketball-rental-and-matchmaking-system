@@ -17,11 +17,13 @@ import { FormMessage, SubmitButton } from "@/components/forms";
 import { GroupStatusBadge, Headcount, LevelChip } from "@/components/groups/group-bits";
 import { NccuBadge } from "@/components/nccu-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { GROUP, POLLING, RESERVATION } from "@/config/rules";
+import { GROUP, GROUP_LEVEL_LABELS, POLLING, RESERVATION } from "@/config/rules";
 import { type FormState, initialFormState } from "@/lib/action-state";
 import { formatDateTime, formatTime } from "@/lib/format";
+import { shortLabel } from "@/lib/court-pins";
 import type { GroupDetail } from "@/server/services/group";
 import {
+  addExtraAction,
   cancelGroupAction,
   joinGroupAction,
   leaveGroupAction,
@@ -29,9 +31,11 @@ import {
   updateNoteAction,
 } from "../actions";
 
-type Detail = Omit<GroupDetail, "startAt" | "reservation"> & {
+type Recommendation = GroupDetail["recommendations"][number];
+type Detail = Omit<GroupDetail, "startAt" | "reservation" | "recommendations"> & {
   startAt: string;
   reservation: { status: string; expiresAt: string; releaseReason: string | null } | null;
+  recommendations: Array<Omit<Recommendation, "startAt"> & { startAt: string }>;
 };
 
 async function fetchDetail(url: string): Promise<Detail> {
@@ -58,7 +62,7 @@ function reserveText(g: Detail, start: Date): string {
   if (g.reserveOpen) {
     return g.status === "FULL"
       ? `${prefix}現在可以保留：成員按下「立即保留」，球會留到開打後 ${RESERVATION.HOLD_AFTER_MIN} 分鐘（按的人信用需 ≥ ${RESERVATION.MIN_CREDIT}）。`
-      : `${prefix}人數到齊後就能保留球。`;
+      : `${prefix}到成團人數（${g.minPlayers} 人）後就能保留球。`;
   }
   // 時間窗還沒開：只有勾選「希望保留球」的團才有自動保留
   return g.wantReserve
@@ -94,6 +98,7 @@ export function GroupDetailView({
   const [leaveState, leaveAction] = useActionState(leaveGroupAction, initialFormState);
   const [cancelState, cancelAction] = useActionState(cancelGroupAction, initialFormState);
   const [noteState, noteAction] = useActionState(updateNoteAction, initialFormState);
+  const [extraState, extraAction] = useActionState(addExtraAction, initialFormState);
   const [reserveState, reserveAction] = useActionState(reserveNowAction, initialFormState);
   const [message, setMessage] = useState<FormState>(
     justCreated
@@ -105,7 +110,7 @@ export function GroupDetailView({
   const seen = useRef(new Set<FormState>());
 
   useEffect(() => {
-    for (const s of [joinState, leaveState, cancelState, noteState]) {
+    for (const s of [joinState, leaveState, cancelState, noteState, extraState]) {
       if (s !== initialFormState && !seen.current.has(s)) {
         seen.current.add(s);
         setMessage(s);
@@ -114,7 +119,7 @@ export function GroupDetailView({
         void mutate();
       }
     }
-  }, [joinState, leaveState, cancelState, noteState, mutate]);
+  }, [joinState, leaveState, cancelState, noteState, extraState, mutate]);
 
   // 保留球的結果顯示在保留區塊內（按鈕成功後會消失，區塊本身會留著）
   useEffect(() => {
@@ -125,6 +130,11 @@ export function GroupDetailView({
   const end = new Date(start.getTime() + g.durationMin * 60_000);
   const active = g.status === "RECRUITING" || g.status === "FULL";
   const me = g.viewer;
+  // 成團前還差的空位逐格列出；成團後到上限的空位合併成一行，避免上限 10 人時列出一長串
+  const open = active && !g.started;
+  const slotsToForm = open ? Math.max(0, g.minPlayers - g.members.length) : 0;
+  const extraSlots = open ? g.maxPlayers - Math.max(g.members.length, g.minPlayers) : 0;
+  const showPublicCourtNote = active && !g.started && g.isCapped && me.memberStatus !== "JOINED";
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -138,7 +148,7 @@ export function GroupDetailView({
 
       <header className="grid gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <GroupStatusBadge status={g.status} isLive={g.started && active} />
+          <GroupStatusBadge status={g.status} isLive={g.started && active} isCapped={g.isCapped} />
           <LevelChip level={g.level} />
         </div>
         <h1 className="tabular text-2xl font-semibold tracking-tight">
@@ -159,9 +169,15 @@ export function GroupDetailView({
       <section aria-label="人數與操作" className="grid gap-3 rounded-xl border px-4 py-4">
         <Headcount
           joined={g.members.length}
-          target={g.targetPlayers}
+          min={g.minPlayers}
+          max={g.maxPlayers}
           waitlist={g.waitlist.length}
         />
+        {showPublicCourtNote && (
+          <p className="bg-muted rounded-lg px-3 py-2.5 text-[15px]">
+            這團滿了，不過球場是公共的，歡迎到場報隊。
+          </p>
+        )}
         {active && me.memberStatus === "JOINED" && (
           <p className="flex items-center gap-1.5 text-[15px] text-[oklch(0.36_0.1_152)]">
             <CircleCheck className="size-4" aria-hidden />
@@ -170,7 +186,7 @@ export function GroupDetailView({
         )}
         {active && me.memberStatus === "WAITLISTED" && (
           <p className="text-[15px]">
-            你在候補第 {me.waitlistPosition} 位，有人退出會自動遞補並通知你。
+            你在場邊報隊第 {me.waitlistPosition} 位，有空位會自動遞補並通知你。
           </p>
         )}
 
@@ -183,19 +199,19 @@ export function GroupDetailView({
             href={`/login?next=${encodeURIComponent(`/groups/${g.id}`)}`}
             className={buttonVariants({ size: "lg", className: "w-full" })}
           >
-            {g.status === "FULL" ? `登入後加入候補（目前 ${g.waitlist.length} 人）` : "登入後加入"}
+            {g.isCapped ? `登入後場邊報隊（目前 ${g.waitlist.length} 人）` : "登入後加入"}
           </Link>
         ) : me.memberStatus === null ? (
           g.canJoin ? (
-            g.status === "FULL" && g.waitlistFull ? (
+            g.isCapped && g.waitlistFull ? (
               <p className="text-muted-foreground text-[15px]">
-                已滿團，候補也滿了（{GROUP.WAITLIST_MAX} 人）。
+                場邊報隊也滿了（{GROUP.WAITLIST_MAX} 人）。
               </p>
             ) : (
               <form action={joinAction}>
                 <input type="hidden" name="groupId" value={g.id} />
                 <SubmitButton pendingText="加入中…" className="w-full">
-                  {g.status === "FULL" ? `加入候補（目前 ${g.waitlist.length} 人）` : "加入揪團"}
+                  {g.isCapped ? `場邊報隊（目前 ${g.waitlist.length} 人）` : "加入揪團"}
                 </SubmitButton>
               </form>
             )
@@ -210,7 +226,7 @@ export function GroupDetailView({
             <input type="hidden" name="groupId" value={g.id} />
             <p className="text-[15px] text-amber-950">
               {me.memberStatus === "WAITLISTED"
-                ? "確定退出候補？"
+                ? "確定退出場邊報隊？"
                 : [
                     g.lateWithdrawNow &&
                       `開打前 ${GROUP.LATE_WITHDRAW_HOURS} 小時內退出會記一次「臨時退出」（不扣信用分）。`,
@@ -246,11 +262,58 @@ export function GroupDetailView({
               className="w-full"
               onClick={() => setConfirm("leave")}
             >
-              {me.memberStatus === "WAITLISTED" ? "退出候補" : "退出揪團"}
+              {me.memberStatus === "WAITLISTED" ? "退出報隊" : "退出揪團"}
             </Button>
           )
         )}
+        {g.canAddExtra && (
+          <form action={extraAction} className="grid gap-1">
+            <input type="hidden" name="groupId" value={g.id} />
+            <SubmitButton variant="outline" pendingText="調整中…" className="w-full">
+              {g.waitlist.length > 0 ? "多收 1 人，讓報隊第 1 位上場" : "多收 1 人"}
+            </SubmitButton>
+            <p className="text-muted-foreground text-center text-sm">
+              發起後最多再多收 {GROUP.EXTRA_MAX} 人，還可以多收 {g.extraLeft} 人
+            </p>
+          </form>
+        )}
       </section>
+
+      {/* 推薦給還沒加入的人（成員與發起人不需要） */}
+      {g.recommendations.length > 0 && me.memberStatus !== "JOINED" && (
+        <section aria-labelledby="recommend-title" className="grid gap-2">
+          <h2 id="recommend-title" className="font-semibold">
+            同時段還有空位的團
+          </h2>
+          {me.memberStatus === "WAITLISTED" && (
+            <p className="text-muted-foreground text-sm">
+              同一時段只能參加一團：想改加入這些團，要先退出這團的場邊報隊。
+            </p>
+          )}
+          <ul className="divide-y rounded-xl border">
+            {g.recommendations.map((r) => (
+              <li key={r.id}>
+                <Link
+                  href={`/groups/${r.id}`}
+                  className="hover:bg-muted/50 flex min-h-14 items-center justify-between gap-3 px-4 py-2.5"
+                >
+                  <span className="grid">
+                    <span className="tabular font-medium">
+                      {formatDateTime(new Date(r.startAt))} · {shortLabel(r.court)}
+                    </span>
+                    <span className="text-muted-foreground text-sm">
+                      {GROUP_LEVEL_LABELS[r.level]} · {r.durationMin / 60} 小時
+                    </span>
+                  </span>
+                  <span className="tabular shrink-0 text-[15px]">
+                    {r.joinedCount} / {r.maxPlayers} 人
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {(g.reservation || (active && (g.wantReserve || g.reserveOpen))) && (
         <section
@@ -337,16 +400,19 @@ export function GroupDetailView({
               )}
             </li>
           ))}
-          {Array.from(
-            { length: active ? Math.max(0, g.targetPlayers - g.members.length) : 0 },
-            (_, i) => (
-              <li
-                key={`open-${i}`}
-                className="text-muted-foreground flex min-h-12 items-center px-4 py-2 text-[15px]"
-              >
-                空位
-              </li>
-            ),
+          {Array.from({ length: slotsToForm }, (_, i) => (
+            <li
+              key={`open-${i}`}
+              className="text-muted-foreground flex min-h-12 items-center px-4 py-2 text-[15px]"
+            >
+              空位
+            </li>
+          ))}
+          {extraSlots > 0 && (
+            <li className="text-muted-foreground flex min-h-12 items-center px-4 py-2 text-[15px]">
+              {slotsToForm > 0 ? "成團後" : ""}還可以再加入 {extraSlots} 人（上限 {g.maxPlayers}{" "}
+              人）
+            </li>
           )}
         </ul>
       </section>
@@ -354,7 +420,7 @@ export function GroupDetailView({
       {g.waitlist.length > 0 && (
         <section aria-labelledby="waitlist-title">
           <h2 id="waitlist-title" className="mb-2 font-semibold">
-            候補{" "}
+            場邊報隊{" "}
             <span className="tabular text-muted-foreground font-normal">{g.waitlist.length}</span>
           </h2>
           <ol className="divide-y rounded-xl border">
@@ -378,7 +444,7 @@ export function GroupDetailView({
               className="border-destructive/30 bg-destructive/5 grid gap-2 rounded-lg border p-3"
             >
               <input type="hidden" name="groupId" value={g.id} />
-              <p className="text-[15px]">確定取消這個揪團？所有成員與候補都會收到通知。</p>
+              <p className="text-[15px]">確定取消這個揪團？所有成員與場邊報隊的人都會收到通知。</p>
               <div className="grid grid-cols-2 gap-2">
                 <Button
                   type="button"

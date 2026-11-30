@@ -179,7 +179,8 @@ export async function getCourtDetail(db: Db, code: string, at: Date) {
       id: true,
       startAt: true,
       durationMin: true,
-      targetPlayers: true,
+      minPlayers: true,
+      maxPlayers: true,
       level: true,
       status: true,
       wantReserve: true,
@@ -197,6 +198,7 @@ export async function getCourtDetail(db: Db, code: string, at: Date) {
       .map(({ _count, ...g }) => ({
         ...g,
         joinedCount: _count.members,
+        isCapped: _count.members >= g.maxPlayers,
         isLive: g.startAt.getTime() <= at.getTime(),
       })),
   };

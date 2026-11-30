@@ -1,7 +1,7 @@
 "use client";
 
 import { ShieldCheck } from "lucide-react";
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { FormMessage, SubmitButton } from "@/components/forms";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -52,6 +52,12 @@ export function CreateGroupForm({
     }
   }, [state]);
   const v = state.values;
+  // 人數上限預設跟著成團人數走，直到使用者自己改過上限
+  const [minPlayers, setMinPlayers] = useState(v?.minPlayers ?? "4");
+  const [maxPlayers, setMaxPlayers] = useState(v?.maxPlayers ?? "4");
+  const [maxTouched, setMaxTouched] = useState(
+    Boolean(v?.maxPlayers && v.maxPlayers !== v.minPlayers),
+  );
   const invalid = (n: string) =>
     state.fieldErrors?.[n] ? { "aria-invalid": true, "aria-describedby": `${n}-error` } : {};
 
@@ -122,23 +128,57 @@ export function CreateGroupForm({
         <Err state={state} name="durationMin" />
       </fieldset>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div className="grid gap-1.5">
-          <Label htmlFor="targetPlayers" className="text-[15px]">
-            目標人數（含自己）
-          </Label>
-          <Input
-            id="targetPlayers"
-            name="targetPlayers"
-            type="number"
-            inputMode="numeric"
-            min={GROUP.MIN_PLAYERS}
-            max={GROUP.MAX_PLAYERS}
-            defaultValue={v?.targetPlayers ?? "4"}
-            {...invalid("targetPlayers")}
-          />
-          <Err state={state} name="targetPlayers" />
+      <fieldset className="grid gap-1.5" aria-describedby="players-hint">
+        <legend className="mb-1 text-[15px] font-medium">人數（含自己）</legend>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="grid content-start gap-1.5">
+            <Label htmlFor="minPlayers" className="text-muted-foreground text-sm">
+              成團人數
+            </Label>
+            <Input
+              id="minPlayers"
+              name="minPlayers"
+              type="number"
+              inputMode="numeric"
+              min={GROUP.MIN_PLAYERS}
+              max={GROUP.MAX_PLAYERS}
+              value={minPlayers}
+              onChange={(e) => {
+                setMinPlayers(e.target.value);
+                if (!maxTouched) setMaxPlayers(e.target.value);
+              }}
+              {...invalid("minPlayers")}
+            />
+            <Err state={state} name="minPlayers" />
+          </div>
+          <div className="grid content-start gap-1.5">
+            <Label htmlFor="maxPlayers" className="text-muted-foreground text-sm">
+              人數上限
+            </Label>
+            <Input
+              id="maxPlayers"
+              name="maxPlayers"
+              type="number"
+              inputMode="numeric"
+              min={GROUP.MIN_PLAYERS}
+              max={GROUP.MAX_PLAYERS}
+              value={maxPlayers}
+              onChange={(e) => {
+                setMaxPlayers(e.target.value);
+                setMaxTouched(true);
+              }}
+              {...invalid("maxPlayers")}
+            />
+            <Err state={state} name="maxPlayers" />
+          </div>
         </div>
+        <p id="players-hint" className="text-muted-foreground text-sm">
+          到成團人數就算成團（可以保留球）；到上限就額滿，之後的人場邊報隊。例：想打 3v3、4
+          人到就先開打 → 成團 4、上限 6。
+        </p>
+      </fieldset>
+
+      <div className="grid grid-cols-2 gap-3">
         <div className="grid gap-1.5">
           <Label htmlFor="level" className="text-[15px]">
             程度

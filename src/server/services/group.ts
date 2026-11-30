@@ -56,7 +56,8 @@ export async function listGroups(db: Db, at: Date, filter: GroupFilter = {}) {
       id: true,
       startAt: true,
       durationMin: true,
-      targetPlayers: true,
+      minPlayers: true,
+      maxPlayers: true,
       level: true,
       note: true,
       wantReserve: true,
@@ -81,13 +82,15 @@ export async function listGroups(db: Db, at: Date, filter: GroupFilter = {}) {
         members: joined,
         joinedCount: joined.length,
         waitlistCount: waitlist.length,
+        /** 額滿（成員數達人數上限，之後的人場邊報隊） */
+        isCapped: joined.length >= g.maxPlayers,
         isLive: g.startAt.getTime() <= at.getTime(),
       };
     });
 }
 export type GroupListItem = Awaited<ReturnType<typeof listGroups>>[number];
 
-/** 揪團詳情（FR-7.3）：成員、候補順位、檢視者自己的狀態。 */
+/** 揪團詳情（FR-7.3）：成員、場邊報隊順位、檢視者自己的狀態。 */
 export async function getGroupDetail(db: Db, groupId: string, viewerId: string | null, at: Date) {
   const g = await db.group.findUnique({
     where: { id: groupId },
@@ -95,12 +98,15 @@ export async function getGroupDetail(db: Db, groupId: string, viewerId: string |
       id: true,
       startAt: true,
       durationMin: true,
-      targetPlayers: true,
+      minPlayers: true,
+      maxPlayers: true,
+      extraAdded: true,
       level: true,
       note: true,
       wantReserve: true,
       status: true,
       organizerId: true,
+      courtId: true,
       court: { select: { code: true, name: true } },
       members: {
         where: { status: { in: ACTIVE_MEMBER } },
@@ -120,11 +126,22 @@ export async function getGroupDetail(db: Db, groupId: string, viewerId: string |
   const mine = viewerId ? g.members.find((m) => m.user.id === viewerId) : undefined;
   const t = at.getTime();
   const start = g.startAt.getTime();
+  const active = g.status === "RECRUITING" || g.status === "FULL";
+  const isCapped = joined.length >= g.maxPlayers;
+  const isOrganizer = viewerId !== null && viewerId === g.organizerId;
   return {
     id: g.id,
     startAt: g.startAt,
     durationMin: g.durationMin,
-    targetPlayers: g.targetPlayers,
+    minPlayers: g.minPlayers,
+    maxPlayers: g.maxPlayers,
+    /** 額滿：成員數達人數上限 */
+    isCapped,
+    /** 還能多收幾人（FR-7.9、7.10 合併計算，且不超過 GROUP.MAX_PLAYERS） */
+    extraLeft: Math.max(
+      0,
+      Math.min(GROUP.EXTRA_MAX - g.extraAdded, GROUP.MAX_PLAYERS - g.maxPlayers),
+    ),
     level: g.level as GroupLevel,
     note: g.note,
     wantReserve: g.wantReserve,
@@ -136,7 +153,7 @@ export async function getGroupDetail(db: Db, groupId: string, viewerId: string |
     reservation: g.reservations[0] ?? null,
     viewer: {
       id: viewerId,
-      isOrganizer: viewerId === g.organizerId,
+      isOrganizer,
       memberStatus: (mine?.status ?? null) as "JOINED" | "WAITLISTED" | null,
       waitlistPosition:
         mine?.status === "WAITLISTED" ? waitlist.findIndex((u) => u.id === viewerId) + 1 : null,
@@ -144,7 +161,19 @@ export async function getGroupDetail(db: Db, groupId: string, viewerId: string |
     started: start <= t,
     /** 現在退出會被記為臨時退出 */
     lateWithdrawNow: start > t && start - t <= GROUP.LATE_WITHDRAW_HOURS * HOUR_MS,
-    canJoin: (g.status === "RECRUITING" || g.status === "FULL") && start > t,
+    canJoin: active && start > t,
+    /** 發起人現在可以按「多收 1 人」（FR-7.9） */
+    canAddExtra:
+      isOrganizer &&
+      active &&
+      start > t &&
+      g.extraAdded < GROUP.EXTRA_MAX &&
+      g.maxPlayers < GROUP.MAX_PLAYERS,
+    /** 額滿時推薦的其他揪團（FR-7.8） */
+    recommendations:
+      isCapped && active && start > t
+        ? await recommendGroups(db, { id: g.id, courtId: g.courtId, startAt: g.startAt }, at)
+        : [],
     waitlistFull: waitlist.length >= GROUP.WAITLIST_MAX,
     /** 現在在保留時間窗內（開打前 15 分鐘～開打） */
     reserveOpen: inReserveWindow(g.startAt, at),
@@ -158,13 +187,57 @@ export async function getGroupDetail(db: Db, groupId: string, viewerId: string |
 }
 export type GroupDetail = NonNullable<Awaited<ReturnType<typeof getGroupDetail>>>;
 
+/**
+ * 額滿時推薦其他揪團（FR-7.8）：招募中或已成團未額滿、尚未開打、開始時間相差 2 小時內；
+ * 依開始時間差排序，同時間差時同球場優先，最多 3 個。
+ */
+export async function recommendGroups(
+  db: Db,
+  base: { id: string; courtId: string; startAt: Date },
+  at: Date,
+) {
+  const range = GROUP.RECOMMEND_WINDOW_HOURS * HOUR_MS;
+  const from = Math.max(at.getTime() + 1, base.startAt.getTime() - range);
+  const candidates = await db.group.findMany({
+    where: {
+      id: { not: base.id },
+      status: { in: ACTIVE_GROUP },
+      startAt: { gte: new Date(from), lte: new Date(base.startAt.getTime() + range) },
+    },
+    select: {
+      id: true,
+      startAt: true,
+      durationMin: true,
+      minPlayers: true,
+      maxPlayers: true,
+      level: true,
+      status: true,
+      courtId: true,
+      court: { select: { code: true, name: true } },
+      _count: { select: { members: { where: { status: "JOINED" } } } },
+    },
+  });
+  return candidates
+    .filter((c) => c._count.members < c.maxPlayers)
+    .map(({ _count, courtId, ...c }) => ({
+      ...c,
+      level: c.level as GroupLevel,
+      joinedCount: _count.members,
+      diff: Math.abs(c.startAt.getTime() - base.startAt.getTime()),
+      sameCourt: courtId === base.courtId,
+    }))
+    .sort((a, b) => a.diff - b.diff || Number(b.sameCourt) - Number(a.sameCourt))
+    .slice(0, GROUP.RECOMMEND_MAX)
+    .map(({ diff: _diff, ...c }) => c);
+}
+
 // ── 共用 ─────────────────────────────────────────────────────────
 
 function label(g: { court: { name: string }; startAt: Date }) {
   return `${g.court.name} ${formatDateTime(g.startAt)}`;
 }
 
-/** 使用者在這段時間是否已參加（含候補）其他進行中的揪團（FR-7.5）。 */
+/** 使用者在這段時間是否已參加（含場邊報隊）其他進行中的揪團（FR-7.5）。 */
 async function findOverlap(
   tx: Tx,
   userId: string,
@@ -192,13 +265,13 @@ async function findOverlap(
     .find((g) => g.startAt.getTime() + g.durationMin * MIN_MS > startAt.getTime());
 }
 
-/** 依目前 JOINED 人數更新 RECRUITING／FULL；剛成團時通知全體。 */
+/** 依目前 JOINED 人數與成團人數更新 RECRUITING／FULL；第一次成團時通知全體。 */
 async function syncGroupStatus(tx: Tx, groupId: string, at: Date) {
   const g = await tx.group.findUniqueOrThrow({
     where: { id: groupId },
     select: {
       status: true,
-      targetPlayers: true,
+      minPlayers: true,
       startAt: true,
       fullNotifiedAt: true,
       court: { select: { name: true } },
@@ -209,7 +282,7 @@ async function syncGroupStatus(tx: Tx, groupId: string, at: Date) {
     where: { groupId, status: "JOINED" },
     select: { userId: true },
   });
-  const next = joined.length >= g.targetPlayers ? "FULL" : "RECRUITING";
+  const next = joined.length >= g.minPlayers ? "FULL" : "RECRUITING";
   if (next === g.status) return;
   const firstFull = next === "FULL" && !g.fullNotifiedAt;
   await tx.group.update({
@@ -223,7 +296,7 @@ async function syncGroupStatus(tx: Tx, groupId: string, at: Date) {
         userId: m.userId,
         type: "GROUP_FULL",
         title: "揪團成團了！",
-        body: `${label(g)} 人到齊了，準備開打！`,
+        body: `${label(g)} 到成團人數了，準備開打！`,
         link: `/groups/${groupId}`,
         at,
       });
@@ -231,14 +304,14 @@ async function syncGroupStatus(tx: Tx, groupId: string, at: Date) {
   }
 }
 
-/** 有成員離開時：候補第一順位自動遞補並通知（FR-7.6）。回傳遞補者 id。 */
+/** 有空位時（成員退出、多收 1 人）：場邊報隊第一順位自動遞補並通知（FR-7.6）。回傳遞補者 id。 */
 async function promoteFromWaitlist(tx: Tx, groupId: string, at: Date): Promise<string | null> {
   const g = await tx.group.findUniqueOrThrow({
     where: { id: groupId },
-    select: { targetPlayers: true, startAt: true, court: { select: { name: true } } },
+    select: { maxPlayers: true, startAt: true, court: { select: { name: true } } },
   });
   const joined = await tx.groupMember.count({ where: { groupId, status: "JOINED" } });
-  if (joined >= g.targetPlayers) return null;
+  if (joined >= g.maxPlayers) return null;
   const first = await tx.groupMember.findFirst({
     where: { groupId, status: "WAITLISTED" },
     orderBy: { joinedAt: "asc" },
@@ -252,8 +325,8 @@ async function promoteFromWaitlist(tx: Tx, groupId: string, at: Date): Promise<s
   await notify(tx, {
     userId: first.userId,
     type: "GROUP_PROMOTED",
-    title: "候補成功，你可以上場了",
-    body: `${label(g)} 有人退出，你已從候補遞補為正式成員。`,
+    title: "輪到你上場了",
+    body: `${label(g)} 有空位了，你已從場邊報隊遞補為正式成員。`,
     link: `/groups/${groupId}`,
     at,
   });
@@ -266,19 +339,35 @@ export interface CreateGroupInput {
   courtCode: string;
   startAt: Date;
   durationMin: number;
-  targetPlayers: number;
+  /** 成團人數 */
+  minPlayers: number;
+  /** 人數上限 */
+  maxPlayers: number;
   level: GroupLevel;
   note: string;
   wantReserve: boolean;
 }
 
-export type CreateError = "COURT_NOT_FOUND" | "PAST" | "TOO_FAR" | "OVERLAP";
+export type CreateError = "COURT_NOT_FOUND" | "PAST" | "TOO_FAR" | "OVERLAP" | "PLAYERS";
 
 export async function createGroup(
   db: Db,
   input: CreateGroupInput & { userId: string; at: Date },
 ): Promise<Result<{ groupId: string }, CreateError>> {
   const t = input.at.getTime();
+  if (input.minPlayers < GROUP.MIN_PLAYERS || input.minPlayers > GROUP.MAX_PLAYERS) {
+    return fail(
+      "PLAYERS",
+      `成團人數要在 ${GROUP.MIN_PLAYERS}～${GROUP.MAX_PLAYERS} 人之間`,
+      "minPlayers",
+    );
+  }
+  if (input.maxPlayers > GROUP.MAX_PLAYERS) {
+    return fail("PLAYERS", `人數上限最多 ${GROUP.MAX_PLAYERS} 人`, "maxPlayers");
+  }
+  if (input.maxPlayers < input.minPlayers) {
+    return fail("PLAYERS", "人數上限不能少於成團人數", "maxPlayers");
+  }
   if (input.startAt.getTime() <= t) return fail("PAST", "開始時間要在現在之後", "startAt");
   if (input.startAt.getTime() > t + GROUP.MAX_DAYS_AHEAD * 24 * HOUR_MS) {
     return fail("TOO_FAR", `最遠只能揪 ${GROUP.MAX_DAYS_AHEAD} 天後的團`, "startAt");
@@ -313,7 +402,8 @@ function createInTx(
         courtId: court.id,
         startAt: input.startAt,
         durationMin: input.durationMin,
-        targetPlayers: input.targetPlayers,
+        minPlayers: input.minPlayers,
+        maxPlayers: input.maxPlayers,
         level: input.level,
         note: input.note,
         wantReserve: input.wantReserve,
@@ -329,12 +419,12 @@ function createInTx(
   });
 }
 
-// ── 加入／候補 ───────────────────────────────────────────────────
+// ── 加入／場邊報隊 ───────────────────────────────────────────────────
 
 export type JoinError =
   "NOT_FOUND" | "CLOSED" | "STARTED" | "ALREADY" | "OVERLAP" | "WAITLIST_FULL";
 
-/** 加入揪團；已滿則加入候補（FR-7.5、7.6）。 */
+/** 加入揪團；額滿（達人數上限）則場邊報隊（FR-7.5、7.6）。 */
 export async function joinGroup(
   db: Db,
   input: { groupId: string; userId: string; at: Date },
@@ -357,7 +447,7 @@ function joinInTx(
         status: true,
         startAt: true,
         durationMin: true,
-        targetPlayers: true,
+        maxPlayers: true,
         organizerId: true,
         court: { select: { name: true } },
       },
@@ -383,12 +473,12 @@ function joinInTx(
 
     const joined = await tx.groupMember.count({ where: { groupId: g.id, status: "JOINED" } });
     let status: "JOINED" | "WAITLISTED" = "JOINED";
-    if (joined >= g.targetPlayers) {
+    if (joined >= g.maxPlayers) {
       const waiting = await tx.groupMember.count({
         where: { groupId: g.id, status: "WAITLISTED" },
       });
       if (waiting >= GROUP.WAITLIST_MAX)
-        return fail("WAITLIST_FULL", `候補已滿（最多 ${GROUP.WAITLIST_MAX} 人）`);
+        return fail("WAITLIST_FULL", `場邊報隊已滿（最多 ${GROUP.WAITLIST_MAX} 人）`);
       status = "WAITLISTED";
     }
 
@@ -415,7 +505,7 @@ function joinInTx(
           userId: g.organizerId,
           type: "GROUP_MEMBER_JOINED",
           title: "有人加入你的揪團",
-          body: `${me.nickname} 加入了 ${label(g)}（${joined + 1}/${g.targetPlayers}）`,
+          body: `${me.nickname} 加入了 ${label(g)}（${joined + 1}/${g.maxPlayers}）`,
           link: `/groups/${g.id}`,
           at: input.at,
         });
@@ -433,9 +523,9 @@ function joinInTx(
 export type LeaveError = "NOT_FOUND" | "NOT_MEMBER" | "STARTED" | "CLOSED";
 
 /**
- * 退出揪團或退出候補（FR-7.5–7.7）：
+ * 退出揪團或退出場邊報隊（FR-7.5–7.7）：
  * - 開打前 2 小時內退出（正式成員）→ 臨時退出次數 +1（不扣信用分）
- * - 正式成員退出 → 候補第一順位遞補
+ * - 正式成員退出 → 場邊報隊第一順位遞補
  * - 發起人退出 → 最早加入的成員接任；沒有其他成員 → 取消
  */
 export async function leaveGroup(
@@ -466,7 +556,6 @@ function leaveInTx(db: Db, input: { groupId: string; userId: string; at: Date })
         id: true,
         status: true,
         startAt: true,
-        targetPlayers: true,
         organizerId: true,
         court: { select: { name: true } },
       },
@@ -483,7 +572,7 @@ function leaveInTx(db: Db, input: { groupId: string; userId: string; at: Date })
     const t = input.at.getTime();
     const start = g.startAt.getTime();
     const wasJoined = member.status === "JOINED";
-    // 候補者可隨時退出；正式成員只能在開打前退出
+    // 報隊者可隨時退出；正式成員只能在開打前退出
     if (wasJoined && start <= t) return fail("STARTED", "已經開打了，不能退出");
 
     const lateWithdraw = wasJoined && start - t <= GROUP.LATE_WITHDRAW_HOURS * HOUR_MS;
@@ -541,7 +630,7 @@ function leaveInTx(db: Db, input: { groupId: string; userId: string; at: Date })
         userId: g.organizerId,
         type: "GROUP_MEMBER_LEFT",
         title: "有人退出你的揪團",
-        body: `${me.nickname} 退出了 ${label(g)}${promotedUserId ? "，已由候補遞補" : ""}。`,
+        body: `${me.nickname} 退出了 ${label(g)}${promotedUserId ? "，已由場邊報隊遞補" : ""}。`,
         link: `/groups/${g.id}`,
         at: input.at,
       });
@@ -567,6 +656,67 @@ function leaveInTx(db: Db, input: { groupId: string; userId: string; at: Date })
       }
     }
     return { ok: true as const, lateWithdraw, promotedUserId, newOrganizerId, cancelled };
+  });
+}
+
+// ── 發起人：多收 1 人 ────────────────────────────────────────────
+
+export type ExtraError = "NOT_FOUND" | "NOT_ORGANIZER" | "CLOSED" | "STARTED" | "LIMIT";
+
+/**
+ * 發起人把人數上限 +1（FR-7.9）。每團發起後最多多收 GROUP.EXTRA_MAX 人（與「讓他加入」合併計算），
+ * 上限不超過 GROUP.MAX_PLAYERS；有人場邊報隊時第一順位立即遞補。
+ */
+export async function addExtraSlot(
+  db: Db,
+  input: { groupId: string; userId: string; at: Date },
+): Promise<Result<{ maxPlayers: number; promotedUserId: string | null }, ExtraError>> {
+  return withConflictRetry(
+    () => addExtraInTx(db, input),
+    () => fail("LIMIT", "請重新整理後再試"),
+  );
+}
+
+function addExtraInTx(
+  db: Db,
+  input: { groupId: string; userId: string; at: Date },
+): Promise<Result<{ maxPlayers: number; promotedUserId: string | null }, ExtraError>> {
+  return db.$transaction(async (tx) => {
+    const g = await tx.group.findUnique({
+      where: { id: input.groupId },
+      select: {
+        organizerId: true,
+        status: true,
+        startAt: true,
+        maxPlayers: true,
+        extraAdded: true,
+      },
+    });
+    if (!g) return fail("NOT_FOUND", "找不到這個揪團");
+    if (g.organizerId !== input.userId) return fail("NOT_ORGANIZER", "只有發起人可以多收人");
+    if (g.status !== "RECRUITING" && g.status !== "FULL")
+      return fail("CLOSED", "這個揪團已經取消或結束了");
+    if (g.startAt.getTime() <= input.at.getTime())
+      return fail("STARTED", "已經開打了，不能再調整人數");
+    if (g.extraAdded >= GROUP.EXTRA_MAX) {
+      return fail("LIMIT", `每團發起後最多多收 ${GROUP.EXTRA_MAX} 人，已經用完了`);
+    }
+    if (g.maxPlayers >= GROUP.MAX_PLAYERS) {
+      return fail("LIMIT", `人數上限最多 ${GROUP.MAX_PLAYERS} 人`);
+    }
+    // 條件式更新：同時按兩次也不會超過額度
+    const { count } = await tx.group.updateMany({
+      where: {
+        id: input.groupId,
+        extraAdded: g.extraAdded,
+        maxPlayers: g.maxPlayers,
+      },
+      data: { maxPlayers: { increment: 1 }, extraAdded: { increment: 1 } },
+    });
+    if (count !== 1) return fail("LIMIT", "請重新整理後再試");
+    const promotedUserId = await promoteFromWaitlist(tx, input.groupId, input.at);
+    await syncGroupStatus(tx, input.groupId, input.at);
+    return { ok: true as const, maxPlayers: g.maxPlayers + 1, promotedUserId };
   });
 }
 

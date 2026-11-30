@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { GROUP } from "@/config/rules";
 import {
+  addExtraSlot,
   cancelGroup,
   createGroup,
   getGroupDetail,
@@ -8,6 +9,7 @@ import {
   leaveGroup,
   listGroups,
   parseGroupFilter,
+  recommendGroups,
   updateGroupNote,
 } from "@/server/services/group";
 import { clearDatabase, createTestCourt, createTestPrisma, createTestUser } from "./helpers";
@@ -18,7 +20,7 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const at = (ms: number) => new Date(T0.getTime() + ms);
 
-async function setup(target = 4, startIn = 5 * HOUR) {
+async function setup(target = 4, startIn = 5 * HOUR, max = target) {
   const court = await createTestCourt(prisma, 2);
   const organizer = await createTestUser(prisma, T0);
   const r = await createGroup(prisma, {
@@ -26,7 +28,8 @@ async function setup(target = 4, startIn = 5 * HOUR) {
     courtCode: court.code,
     startAt: at(startIn),
     durationMin: 120,
-    targetPlayers: target,
+    minPlayers: target,
+    maxPlayers: max,
     level: "CASUAL",
     note: "",
     wantReserve: false,
@@ -63,7 +66,8 @@ describe("發起揪團（FR-7.1）", () => {
       userId: u.id,
       courtCode: court.code,
       durationMin: 60,
-      targetPlayers: 2,
+      minPlayers: 2,
+      maxPlayers: 2,
       level: "CASUAL" as const,
       note: "",
       wantReserve: false,
@@ -205,7 +209,8 @@ describe("臨時退出與時段重疊（T-G3、T-G4）", () => {
         courtCode: court.code,
         startAt: at(startIn),
         durationMin: 120,
-        targetPlayers: target,
+        minPlayers: target,
+        maxPlayers: target,
         level: "CASUAL",
         note: "",
         wantReserve: false,
@@ -230,7 +235,8 @@ describe("臨時退出與時段重疊（T-G3、T-G4）", () => {
       courtCode: court.code,
       startAt: at(4 * HOUR),
       durationMin: 60,
-      targetPlayers: 2,
+      minPlayers: 2,
+      maxPlayers: 2,
       level: "CASUAL",
       note: "",
       wantReserve: false,
@@ -312,7 +318,8 @@ describe("揪團列表篩選（FR-7.2）", () => {
     expect(all).toHaveLength(1);
     expect(all[0]).toMatchObject({
       joinedCount: 2,
-      targetPlayers: 2,
+      minPlayers: 2,
+      maxPlayers: 2,
       waitlistCount: 1,
       status: "FULL",
     });
@@ -373,5 +380,196 @@ describe("Phase 6 code review 回歸測試", () => {
       ok: false,
       error: "CLOSED",
     });
+  });
+});
+
+describe("成團人數與人數上限（FR-7.1、7.5、T-G6）", () => {
+  beforeEach(() => clearDatabase(prisma));
+
+  it("T-G6：成團 4／上限 6：第 4 人成團、第 5–6 人直接加入、第 7 人場邊報隊", async () => {
+    const { groupId } = await setup(4, 5 * HOUR, 6);
+    const results = [];
+    for (let i = 0; i < 6; i++) {
+      const u = await createTestUser(prisma, T0);
+      results.push(await joinGroup(prisma, { groupId, userId: u.id, at: T0 }));
+      if (i === 1) expect(await status(groupId)).toBe("RECRUITING"); // 3 人
+      if (i === 2) expect(await status(groupId)).toBe("FULL"); // 4 人成團
+    }
+    expect(results.slice(0, 5).map((r) => r.ok && r.status)).toEqual(Array(5).fill("JOINED"));
+    expect(results[5]).toMatchObject({ ok: true, status: "WAITLISTED", position: 1 });
+    expect(await joinedIds(groupId)).toHaveLength(6);
+    const d = (await getGroupDetail(prisma, groupId, null, T0))!;
+    expect(d).toMatchObject({ minPlayers: 4, maxPlayers: 6, isCapped: true, status: "FULL" });
+    const listed = (await listGroups(prisma, T0)).find((g) => g.id === groupId)!;
+    expect(listed).toMatchObject({ isCapped: true, joinedCount: 6, waitlistCount: 1 });
+  });
+
+  it("已成團未額滿時有人退出：仍 FULL、不從報隊遞補（沒人報隊）；低於成團人數才回到招募中", async () => {
+    const { groupId } = await setup(2, 5 * HOUR, 3);
+    const a = await createTestUser(prisma, T0);
+    const b = await createTestUser(prisma, T0);
+    await joinGroup(prisma, { groupId, userId: a.id, at: T0 });
+    await joinGroup(prisma, { groupId, userId: b.id, at: T0 });
+    await leaveGroup(prisma, { groupId, userId: b.id, at: T0 });
+    expect(await status(groupId)).toBe("FULL");
+    await leaveGroup(prisma, { groupId, userId: a.id, at: T0 });
+    expect(await status(groupId)).toBe("RECRUITING");
+  });
+
+  it("成團人數 > 人數上限 → 建立失敗", async () => {
+    const court = await createTestCourt(prisma, 1);
+    const u = await createTestUser(prisma, T0);
+    expect(
+      await createGroup(prisma, {
+        userId: u.id,
+        courtCode: court.code,
+        startAt: at(HOUR),
+        durationMin: 60,
+        minPlayers: 6,
+        maxPlayers: 4,
+        level: "CASUAL",
+        note: "",
+        wantReserve: false,
+        at: T0,
+      }),
+    ).toMatchObject({ ok: false, error: "PLAYERS", field: "maxPlayers" });
+  });
+});
+
+describe("發起人多收 1 人（FR-7.9、T-G7）", () => {
+  beforeEach(() => clearDatabase(prisma));
+
+  it("上限 +1，報隊第 1 位遞補並收到通知", async () => {
+    const { groupId, organizer } = await setup(2);
+    const a = await createTestUser(prisma, T0);
+    const w1 = await createTestUser(prisma, T0);
+    const w2 = await createTestUser(prisma, T0);
+    await joinGroup(prisma, { groupId, userId: a.id, at: T0 });
+    await joinGroup(prisma, { groupId, userId: w1.id, at: at(MIN) });
+    await joinGroup(prisma, { groupId, userId: w2.id, at: at(2 * MIN) });
+
+    const r = await addExtraSlot(prisma, { groupId, userId: organizer.id, at: at(3 * MIN) });
+    expect(r).toMatchObject({ ok: true, maxPlayers: 3, promotedUserId: w1.id });
+    expect(await joinedIds(groupId)).toContain(w1.id);
+    expect(
+      await prisma.notification.count({ where: { userId: w1.id, type: "GROUP_PROMOTED" } }),
+    ).toBe(1);
+    const d = (await getGroupDetail(prisma, groupId, organizer.id, at(3 * MIN)))!;
+    expect(d.extraLeft).toBe(GROUP.EXTRA_MAX - 1);
+    expect(d.waitlist.map((u) => u.id)).toEqual([w2.id]);
+  });
+
+  it(`每團最多多收 ${GROUP.EXTRA_MAX} 人；只有發起人、開打前可以`, async () => {
+    const { groupId, organizer } = await setup(2);
+    const other = await createTestUser(prisma, T0);
+    await joinGroup(prisma, { groupId, userId: other.id, at: T0 });
+    expect(await addExtraSlot(prisma, { groupId, userId: other.id, at: T0 })).toMatchObject({
+      ok: false,
+      error: "NOT_ORGANIZER",
+    });
+    for (let i = 0; i < GROUP.EXTRA_MAX; i++) {
+      expect((await addExtraSlot(prisma, { groupId, userId: organizer.id, at: T0 })).ok).toBe(true);
+    }
+    expect(await addExtraSlot(prisma, { groupId, userId: organizer.id, at: T0 })).toMatchObject({
+      ok: false,
+      error: "LIMIT",
+    });
+    const g = await prisma.group.findUniqueOrThrow({ where: { id: groupId } });
+    expect(g).toMatchObject({ maxPlayers: 2 + GROUP.EXTRA_MAX, extraAdded: GROUP.EXTRA_MAX });
+    const d = (await getGroupDetail(prisma, groupId, organizer.id, T0))!;
+    expect(d).toMatchObject({ canAddExtra: false, extraLeft: 0 });
+
+    const late = await setup(2, HOUR);
+    expect(
+      await addExtraSlot(prisma, {
+        groupId: late.groupId,
+        userId: late.organizer.id,
+        at: at(HOUR),
+      }),
+    ).toMatchObject({ ok: false, error: "STARTED" });
+  });
+
+  it(`上限已 ${GROUP.MAX_PLAYERS} 人 → 失敗`, async () => {
+    const { groupId, organizer } = await setup(2, 5 * HOUR, GROUP.MAX_PLAYERS);
+    expect(await addExtraSlot(prisma, { groupId, userId: organizer.id, at: T0 })).toMatchObject({
+      ok: false,
+      error: "LIMIT",
+    });
+  });
+
+  it("同時按兩次多收也不會超過額度", async () => {
+    const { groupId, organizer } = await setup(2);
+    await prisma.group.update({
+      where: { id: groupId },
+      data: { extraAdded: GROUP.EXTRA_MAX - 1 },
+    });
+    const rs = await Promise.all([
+      addExtraSlot(prisma, { groupId, userId: organizer.id, at: T0 }),
+      addExtraSlot(prisma, { groupId, userId: organizer.id, at: T0 }),
+    ]);
+    expect(rs.filter((r) => r.ok)).toHaveLength(1);
+    const g = await prisma.group.findUniqueOrThrow({ where: { id: groupId } });
+    expect(g.extraAdded).toBe(GROUP.EXTRA_MAX);
+  });
+});
+
+describe("額滿時推薦其他揪團（FR-7.8、T-G8）", () => {
+  beforeEach(() => clearDatabase(prisma));
+
+  it(`只列招募中／未額滿、未開打、時間差 ≤ ${GROUP.RECOMMEND_WINDOW_HOURS} 小時，最多 ${GROUP.RECOMMEND_MAX} 個，依時間差排序`, async () => {
+    const base = await setup(2, 5 * HOUR);
+    const mate = await createTestUser(prisma, T0);
+    await joinGroup(prisma, { groupId: base.groupId, userId: mate.id, at: T0 });
+
+    const mk = async (startIn: number, min = 4, max = min) => {
+      const g = await setup(min, startIn, max);
+      return g.groupId;
+    };
+    const near = await mk(5 * HOUR + 30 * MIN); // 差 30 分
+    const nearer = await mk(5 * HOUR - 10 * MIN); // 差 10 分
+    const edge = await mk(7 * HOUR); // 差 2 小時（含）
+    const far = await mk(7 * HOUR + MIN); // 超過
+    const capped = await mk(5 * HOUR + 5 * MIN, 2); // 額滿
+    const filler = await createTestUser(prisma, T0);
+    await joinGroup(prisma, { groupId: capped, userId: filler.id, at: T0 });
+    const extra = await mk(5 * HOUR + 60 * MIN); // 差 60 分（第 4 個，超出 3 個）
+
+    const b = await prisma.group.findUniqueOrThrow({ where: { id: base.groupId } });
+    const recs = await recommendGroups(prisma, b, T0);
+    expect(recs.map((r) => r.id)).toEqual([nearer, near, extra]);
+    expect(recs.map((r) => r.id)).not.toContain(far);
+    expect(recs.map((r) => r.id)).not.toContain(capped);
+    expect(recs).toHaveLength(GROUP.RECOMMEND_MAX);
+    void edge;
+
+    // 詳情頁：額滿才有推薦；已開打的團不推薦
+    const d = (await getGroupDetail(prisma, base.groupId, null, T0))!;
+    expect(d.isCapped).toBe(true);
+    expect(d.recommendations).toHaveLength(GROUP.RECOMMEND_MAX);
+    const later = await recommendGroups(prisma, b, at(5 * HOUR - 5 * MIN));
+    expect(later.map((r) => r.id)).not.toContain(nearer);
+  });
+
+  it("同時間差時同球場優先；沒額滿的團詳情頁不推薦", async () => {
+    const base = await setup(2, 5 * HOUR, 3);
+    const b = await prisma.group.findUniqueOrThrow({ where: { id: base.groupId } });
+    const otherCourt = await setup(4, 5 * HOUR + 30 * MIN);
+    const sameCourtOrg = await createTestUser(prisma, T0);
+    const same = await createGroup(prisma, {
+      userId: sameCourtOrg.id,
+      courtCode: base.court.code,
+      startAt: at(5 * HOUR - 30 * MIN),
+      durationMin: 60,
+      minPlayers: 4,
+      maxPlayers: 4,
+      level: "CASUAL",
+      note: "",
+      wantReserve: false,
+      at: T0,
+    });
+    if (!same.ok) throw new Error(same.message);
+    const recs = await recommendGroups(prisma, b, T0);
+    expect(recs.map((r) => r.id)).toEqual([same.groupId, otherCourt.groupId]);
+    expect((await getGroupDetail(prisma, base.groupId, null, T0))!.recommendations).toEqual([]);
   });
 });

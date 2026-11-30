@@ -276,7 +276,12 @@ model Group {
   courtId            String
   startAt            DateTime
   durationMin        Int
-  targetPlayers      Int
+  /// 成團人數（含發起人）：成員數達到就算成團
+  minPlayers         Int
+  /// 人數上限（含發起人）：達到就額滿，之後的人場邊報隊
+  maxPlayers         Int
+  /// 發起後已多收的人數（多收 1 人＋讓他加入合計，上限 GROUP.EXTRA_MAX）
+  extraAdded         Int       @default(0)
   /// CASUAL | BEGINNER | INTERMEDIATE | ADVANCED
   level              String
   note               String    @default("")

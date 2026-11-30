@@ -84,7 +84,7 @@ async function tryReserveInTx(
     });
     if (m?.status !== "JOINED") return fail("NOT_MEMBER", "只有揪團成員可以保留球");
   }
-  if (g.status !== "FULL") return fail("NOT_FULL", "要成團（人數到齊）才能保留球");
+  if (g.status !== "FULL") return fail("NOT_FULL", "要到成團人數才能保留球");
   const { opensAt } = reserveWindow(g.startAt);
   if (input.at.getTime() < opensAt.getTime()) {
     return fail(

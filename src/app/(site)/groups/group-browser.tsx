@@ -173,12 +173,13 @@ export function GroupBrowser({
                       {g.court.name} · {g.durationMin / 60} 小時
                     </p>
                   </div>
-                  <GroupStatusBadge status={g.status} isLive={g.isLive} />
+                  <GroupStatusBadge status={g.status} isLive={g.isLive} isCapped={g.isCapped} />
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   <Headcount
                     joined={g.joinedCount}
-                    target={g.targetPlayers}
+                    min={g.minPlayers}
+                    max={g.maxPlayers}
                     waitlist={g.waitlistCount}
                   />
                   <LevelChip level={g.level} />

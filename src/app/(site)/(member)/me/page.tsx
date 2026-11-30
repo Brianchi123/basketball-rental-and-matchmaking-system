@@ -197,7 +197,7 @@ export default async function MePage() {
                 </div>
                 <span className="shrink-0 text-sm">
                   {g.memberStatus === "WAITLISTED"
-                    ? "候補中"
+                    ? "場邊報隊中"
                     : GROUP_STATUS_LABELS[g.status as GroupStatus]}
                 </span>
               </Link>

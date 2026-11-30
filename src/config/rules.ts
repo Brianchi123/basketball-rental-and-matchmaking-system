@@ -43,12 +43,20 @@ export const GROUP_LEVEL_LABELS: Record<GroupLevel, string> = {
 };
 
 export const GROUP = {
-  /** 目標人數下限（含發起人） */
+  /** 成團人數、人數上限可設定的最小值（含發起人） */
   MIN_PLAYERS: 2,
-  /** 目標人數上限（含發起人） */
+  /** 成團人數、人數上限可設定的最大值（含發起人） */
   MAX_PLAYERS: 20,
-  /** 候補人數上限 */
+  /** 場邊報隊（候補）人數上限 */
   WAITLIST_MAX: 10,
+  /** 發起後每團最多再多收幾人（「多收 1 人」與「讓他加入」合併計算） */
+  EXTRA_MAX: 5,
+  /** 額滿時推薦「開始時間相差幾小時內」的其他揪團 */
+  RECOMMEND_WINDOW_HOURS: 2,
+  /** 額滿時最多推薦幾個其他揪團 */
+  RECOMMEND_MAX: 3,
+  /** 「請求加入」附言字數上限（Phase 8） */
+  JOIN_REQUEST_NOTE_MAX: 50,
   /** 開打前幾小時內退出記為「臨時退出」（不扣信用分） */
   LATE_WITHDRAW_HOURS: 2,
   /** 開打後幾分鐘自動結束 */

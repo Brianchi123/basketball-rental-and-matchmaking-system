@@ -37,7 +37,8 @@ describe("球場即時摘要（FR-2）", () => {
         courtId: id,
         startAt: new Date(AT.getTime() + 10 * MIN),
         durationMin: 60,
-        targetPlayers: 2,
+        minPlayers: 2,
+        maxPlayers: 2,
         level: "CASUAL",
         status: "FULL",
         createdAt: AT,
@@ -140,7 +141,8 @@ describe("球場即時摘要（FR-2）", () => {
     expect(d?.groups).toHaveLength(1);
     expect(d?.groups[0]).toMatchObject({
       joinedCount: 4,
-      targetPlayers: 4,
+      minPlayers: 4,
+      maxPlayers: 4,
       status: "FULL",
       isLive: false,
     });
