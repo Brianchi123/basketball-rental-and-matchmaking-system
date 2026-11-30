@@ -56,11 +56,18 @@ describe("球場即時摘要（FR-2）", () => {
       });
 
     await reserve("EXPIRED"); // 非 ACTIVE 不扣
-    expect(await getAvailableCount(prisma, id)).toBe(1);
+    expect(await getAvailableCount(prisma, id, AT)).toBe(1);
     await reserve("ACTIVE");
-    expect(await getAvailableCount(prisma, id)).toBe(0);
+    expect(await getAvailableCount(prisma, id, AT)).toBe(0);
     await reserve("ACTIVE"); // 理論上不會發生，但不得為負
-    expect(await getAvailableCount(prisma, id)).toBe(0);
+    expect(await getAvailableCount(prisma, id, AT)).toBe(0);
+    // 已過領取期限、排程還沒處理的保留不再佔球
+    await prisma.reservation.deleteMany({ where: { courtId: id, status: "ACTIVE" } });
+    await reserve("ACTIVE");
+    expect(await getAvailableCount(prisma, id, new Date(AT.getTime() + 25 * MIN))).toBe(1);
+    await prisma.reservation.deleteMany({ where: { courtId: id, status: "ACTIVE" } });
+    await reserve("ACTIVE");
+    await reserve("ACTIVE");
 
     const c10 = (await listCourtSummaries(prisma, AT)).find((c) => c.code === "C10")!;
     expect(c10).toMatchObject({ available: 0, color: "red" });

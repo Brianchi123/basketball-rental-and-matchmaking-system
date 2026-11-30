@@ -51,3 +51,21 @@ export function notificationCount(email: string, type: string): number {
     return row.n;
   });
 }
+
+/** 測試前置：把某人借用中的球直接標成已歸還（種子資料讓 player1～4 都有借用中的球）。 */
+export function closeActiveBorrows(email: string) {
+  withDb((db) => {
+    const rows = db
+      .prepare(
+        `SELECT b."id", b."ballId" FROM "Borrow" b JOIN "User" u ON u."id" = b."userId"
+         WHERE u."email" = ? AND b."status" IN ('ACTIVE', 'OVERDUE')`,
+      )
+      .all(email) as { id: string; ballId: string }[];
+    for (const r of rows) {
+      db.prepare(
+        `UPDATE "Borrow" SET "status" = 'RETURNED', "returnedAt" = "borrowedAt", "fee" = 0, "returnCondition" = 'NORMAL' WHERE "id" = ?`,
+      ).run(r.id);
+      db.prepare(`UPDATE "Ball" SET "status" = 'AVAILABLE' WHERE "id" = ?`).run(r.ballId);
+    }
+  });
+}

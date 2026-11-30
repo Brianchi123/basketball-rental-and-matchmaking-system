@@ -2,7 +2,7 @@
 
 系統分析課期末專案 prototype（不正式上線）。規格見 [spec.md](spec.md)。
 
-目前進度：**Phase 6 — 揪團＋候補**（Phase 0–5 已完成）
+目前進度：**Phase 7 — 保留球**（Phase 0–6 已完成）
 
 ## 技術
 

@@ -17,6 +17,8 @@ import {
   leaveGroup,
   updateGroupNote,
 } from "@/server/services/group";
+import { reserveManually } from "@/server/services/reservation";
+import { formatTime } from "@/lib/format";
 
 const NOT_LOGGED_IN: FormState = { status: "error", message: "請先登入" };
 const idSchema = z.string().min(1).max(64);
@@ -91,6 +93,21 @@ export async function leaveGroupAction(_prev: FormState, formData: FormData): Pr
       : r.lateWithdraw
         ? `已退出（開打前 ${GROUP.LATE_WITHDRAW_HOURS} 小時內退出，記一次臨時退出，不扣信用分）。`
         : "已退出。",
+  };
+}
+
+export async function reserveNowAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await getCurrentUser();
+  if (!user) return NOT_LOGGED_IN;
+  const id = idSchema.safeParse(formData.get("groupId"));
+  if (!id.success) return { status: "error", message: "找不到這個揪團" };
+  await ensureClockSynced();
+  const r = await reserveManually(prisma, { groupId: id.data, userId: user.id, at: now() });
+  if (!r.ok) return { status: "error", message: r.message };
+  refresh(id.data);
+  return {
+    status: "success",
+    message: `保留好了！已通知全體成員，${formatTime(r.expiresAt)} 前到置物櫃掃碼就能領球。`,
   };
 }
 

@@ -73,6 +73,7 @@ async function checkEligibility(
   user: { id: string; creditScore: number },
   courtId: string,
   claiming: boolean,
+  at: Date,
 ): Promise<Result<{ available: number }, IneligibleReason>> {
   const active = await db.borrow.count({ where: { userId: user.id, status: "ACTIVE" } });
   if (active >= BORROW.MAX_ACTIVE_BORROWS) {
@@ -86,7 +87,7 @@ async function checkEligibility(
       `信用分數 ${user.creditScore}，低於 ${CREDIT.SUSPEND_BELOW} 暫時不能借球（揪團、回報人潮照常）`,
     );
   }
-  const available = await getAvailableCount(db, courtId);
+  const available = await getAvailableCount(db, courtId, at);
   if (!claiming && available <= 0) return fail("NO_BALL", "這裡暫時沒球可借，看看附近其他球場");
   return { ok: true, available };
 }
@@ -120,7 +121,7 @@ export async function decideScanAction(
   const reservation = await findClaimableReservation(db, userId, courtId, at);
   return {
     kind: reservation ? "CLAIM" : "BORROW",
-    eligibility: await checkEligibility(db, user, courtId, Boolean(reservation)),
+    eligibility: await checkEligibility(db, user, courtId, Boolean(reservation), at),
     rate: rateFor(user),
     reservation,
   };
@@ -146,7 +147,7 @@ async function borrowInTx(
     select: { id: true, creditScore: true, isNccuVerified: true },
   });
   const reservation = await findClaimableReservation(tx, user.id, input.courtId, input.at);
-  const check = await checkEligibility(tx, user, input.courtId, Boolean(reservation));
+  const check = await checkEligibility(tx, user, input.courtId, Boolean(reservation), input.at);
   if (!check.ok) throw new Abort(check);
 
   // 指派一顆 AVAILABLE 的球；以 updateMany 條件更新確保同一顆球不會被借兩次（T-K2）

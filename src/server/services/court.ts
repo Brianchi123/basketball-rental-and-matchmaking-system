@@ -18,11 +18,12 @@ export function markerColor(available: number): MarkerColor {
 /**
  * 可借球數（§5.2）：AVAILABLE 球數 − 有效保留數，最低 0。
  * 借球、保留等 transaction 內也要用這個函式判斷。
+ * 已過領取期限、但排程還沒標成 EXPIRED 的保留不再佔球。
  */
-export async function getAvailableCount(db: Db | Tx, courtId: string): Promise<number> {
+export async function getAvailableCount(db: Db | Tx, courtId: string, at: Date): Promise<number> {
   const [available, reserved] = await Promise.all([
     db.ball.count({ where: { courtId, status: "AVAILABLE" } }),
-    db.reservation.count({ where: { courtId, status: "ACTIVE" } }),
+    db.reservation.count({ where: { courtId, status: "ACTIVE", expiresAt: { gt: at } } }),
   ]);
   return Math.max(0, available - reserved);
 }
@@ -96,7 +97,7 @@ export async function listCourtSummaries(db: Db, at: Date): Promise<CourtSummary
     db.ball.groupBy({ by: ["courtId", "status"], _count: { _all: true } }),
     db.reservation.groupBy({
       by: ["courtId"],
-      where: { status: "ACTIVE" },
+      where: { status: "ACTIVE", expiresAt: { gt: at } },
       _count: { _all: true },
     }),
     db.crowdReport.findMany({

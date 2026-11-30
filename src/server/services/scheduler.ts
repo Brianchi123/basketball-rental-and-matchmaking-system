@@ -5,6 +5,7 @@ import { deleteExpiredSessions } from "@/server/services/auth";
 import { applyCreditChange } from "@/server/services/credit";
 import { deleteExpiredKioskTokens } from "@/server/services/kiosk";
 import { notify, notifyAdmins } from "@/server/services/notification";
+import { expireReservations, runAutoReservations } from "@/server/services/reservation";
 import type { Db } from "@/server/types";
 
 /**
@@ -21,6 +22,8 @@ export interface SchedulerResult {
   overdueMarked: number;
   overdueNotices: number;
   lost: number;
+  autoReserved: number;
+  reservationsExpired: number;
   groupsEnded: number;
   restored: number;
   couponReminders: number;
@@ -34,6 +37,8 @@ export async function runScheduledTasks(db: Db, at: Date): Promise<SchedulerResu
     overdueMarked: 0,
     overdueNotices: 0,
     lost: 0,
+    autoReserved: 0,
+    reservationsExpired: 0,
     groupsEnded: 0,
     restored: 0,
     couponReminders: 0,
@@ -174,7 +179,11 @@ export async function runScheduledTasks(db: Db, at: Date): Promise<SchedulerResu
     if (done) result.lost++;
   }
 
-  // 3–4. 自動保留、保留過期與釋出：Phase 7 加入
+  // 3. 自動保留：勾選「希望保留球」的團進入開打前 15 分鐘（FR-8.1）
+  result.autoReserved = await runAutoReservations(db, at);
+
+  // 4. 保留過期：開打後 15 分鐘未領取（FR-8.5、8.6）
+  result.reservationsExpired = await expireReservations(db, at);
 
   // 5. 揪團自動結束：開打後 120 分鐘（FR-7.4）
   const endBefore = new Date(t - GROUP.AUTO_CLOSE_AFTER_MIN * MIN_MS);
@@ -266,6 +275,8 @@ export function summarizeScheduler(r: SchedulerResult): string {
     r.overdueMarked && `新逾期 ${r.overdueMarked}`,
     r.overdueNotices && `逾期通知 ${r.overdueNotices}`,
     r.lost && `判定遺失 ${r.lost}`,
+    r.autoReserved && `自動保留嘗試 ${r.autoReserved}`,
+    r.reservationsExpired && `保留過期 ${r.reservationsExpired}`,
     r.groupsEnded && `揪團結束 ${r.groupsEnded}`,
     r.restored && `停權恢復 ${r.restored}`,
     r.couponReminders && `優惠券提醒 ${r.couponReminders}`,

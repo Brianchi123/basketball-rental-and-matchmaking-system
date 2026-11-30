@@ -21,7 +21,13 @@ import { GROUP, POLLING, RESERVATION } from "@/config/rules";
 import { type FormState, initialFormState } from "@/lib/action-state";
 import { formatDateTime, formatTime } from "@/lib/format";
 import type { GroupDetail } from "@/server/services/group";
-import { cancelGroupAction, joinGroupAction, leaveGroupAction, updateNoteAction } from "../actions";
+import {
+  cancelGroupAction,
+  joinGroupAction,
+  leaveGroupAction,
+  reserveNowAction,
+  updateNoteAction,
+} from "../actions";
 
 type Detail = Omit<GroupDetail, "startAt" | "reservation"> & {
   startAt: string;
@@ -32,6 +38,32 @@ async function fetchDetail(url: string): Promise<Detail> {
   const res = await fetch(url, { cache: "no-store" });
   if (!res.ok) throw new Error("讀取揪團失敗");
   return ((await res.json()) as { group: Detail }).group;
+}
+
+/** 保留區塊的說明文字：依保留狀態與時間窗切換 */
+function reserveText(g: Detail, start: Date): string {
+  const r = g.reservation;
+  if (r?.status === "ACTIVE") {
+    return `已替團隊保留 1 顆球，請在 ${formatTime(new Date(r.expiresAt))} 前到置物櫃掃碼領取（任何成員都能領）。`;
+  }
+  if (r?.status === "FULFILLED") return "保留的球已經有成員領走了，打球愉快！";
+  const opensAt = formatTime(new Date(start.getTime() - RESERVATION.OPEN_BEFORE_MIN * 60_000));
+  const prefix = r
+    ? `${RESERVATION_TEXT[r.status] ?? r.status}${r.releaseReason ? `（${r.releaseReason}）` : ""}。`
+    : "";
+  if (g.status !== "RECRUITING" && g.status !== "FULL") return prefix || "這團已經結束。";
+  if (g.started) {
+    return `${prefix}保留時間（開打前 ${RESERVATION.OPEN_BEFORE_MIN} 分鐘～開打）已過，需要球請直接到置物櫃借。`;
+  }
+  if (g.reserveOpen) {
+    return g.status === "FULL"
+      ? `${prefix}現在可以保留：成員按下「立即保留」，球會留到開打後 ${RESERVATION.HOLD_AFTER_MIN} 分鐘（按的人信用需 ≥ ${RESERVATION.MIN_CREDIT}）。`
+      : `${prefix}人數到齊後就能保留球。`;
+  }
+  // 時間窗還沒開：只有勾選「希望保留球」的團才有自動保留
+  return g.wantReserve
+    ? `成團後，系統會在開打前 ${RESERVATION.OPEN_BEFORE_MIN} 分鐘（${opensAt}）嘗試替團隊保留 1 顆球。`
+    : `開打前 ${RESERVATION.OPEN_BEFORE_MIN} 分鐘（${opensAt}）起，成團的話成員可以按「立即保留」。`;
 }
 
 const RESERVATION_TEXT: Record<string, string> = {
@@ -62,6 +94,7 @@ export function GroupDetailView({
   const [leaveState, leaveAction] = useActionState(leaveGroupAction, initialFormState);
   const [cancelState, cancelAction] = useActionState(cancelGroupAction, initialFormState);
   const [noteState, noteAction] = useActionState(updateNoteAction, initialFormState);
+  const [reserveState, reserveAction] = useActionState(reserveNowAction, initialFormState);
   const [message, setMessage] = useState<FormState>(
     justCreated
       ? { status: "success", message: "揪團建立好了！按「分享給球友」傳給大家吧。" }
@@ -82,6 +115,11 @@ export function GroupDetailView({
       }
     }
   }, [joinState, leaveState, cancelState, noteState, mutate]);
+
+  // 保留球的結果顯示在保留區塊內（按鈕成功後會消失，區塊本身會留著）
+  useEffect(() => {
+    if (reserveState !== initialFormState) void mutate();
+  }, [reserveState, mutate]);
 
   const start = new Date(g.startAt);
   const end = new Date(start.getTime() + g.durationMin * 60_000);
@@ -214,20 +252,25 @@ export function GroupDetailView({
         )}
       </section>
 
-      {g.wantReserve && (active || g.reservation) && (
+      {(g.reservation || (active && (g.wantReserve || g.reserveOpen))) && (
         <section
           aria-labelledby="reserve-title"
-          className="grid gap-1 rounded-xl bg-sky-50 px-4 py-3 text-sky-950 ring-1 ring-sky-700/15"
+          className="grid gap-2 rounded-xl bg-sky-50 px-4 py-3 text-sky-950 ring-1 ring-sky-700/15"
         >
           <h2 id="reserve-title" className="flex items-center gap-1.5 font-semibold">
             <ShieldCheck className="size-4" aria-hidden />
-            希望保留球
+            保留球
           </h2>
-          <p className="text-[15px]">
-            {g.reservation
-              ? `${RESERVATION_TEXT[g.reservation.status] ?? g.reservation.status}${g.reservation.status === "ACTIVE" ? `，請在 ${formatTime(new Date(g.reservation.expiresAt))} 前到置物櫃領取` : ""}`
-              : `成團後，系統會在開打前 ${RESERVATION.OPEN_BEFORE_MIN} 分鐘（${formatTime(new Date(start.getTime() - RESERVATION.OPEN_BEFORE_MIN * 60_000))}）嘗試替團隊保留 1 顆球。`}
-          </p>
+          <p className="text-[15px]">{reserveText(g, start)}</p>
+          {g.canReserveNow && (
+            <form action={reserveAction}>
+              <input type="hidden" name="groupId" value={g.id} />
+              <SubmitButton className="w-full" pendingText="保留中…">
+                立即保留 1 顆球
+              </SubmitButton>
+            </form>
+          )}
+          <FormMessage state={reserveState} />
         </section>
       )}
 

@@ -175,7 +175,7 @@ export async function getKioskState(
 ) {
   const [token, available, feedback, balls] = await Promise.all([
     currentKioskToken(db, court.id, at),
-    getAvailableCount(db, court.id),
+    getAvailableCount(db, court.id, at),
     latestKioskFeedback(db, court.id, at),
     db.ball.findMany({
       where: { courtId: court.id },

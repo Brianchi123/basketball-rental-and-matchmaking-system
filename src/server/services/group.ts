@@ -2,7 +2,8 @@ import { GROUP, GROUP_LEVEL_LABELS, GROUP_LEVELS, type GroupLevel } from "@/conf
 import { formatDateTime, taipeiDayRange } from "@/lib/format";
 import { notify } from "@/server/services/notification";
 import { publicUserSelect } from "@/server/public-user";
-import { type Db, type Result, type Tx, fail, isUniqueViolation } from "@/server/types";
+import { inReserveWindow, releaseReservationsInTx } from "@/server/services/reservation";
+import { type Db, type Result, type Tx, fail, withConflictRetry } from "@/server/types";
 
 /** 揪團（FR-7）。 */
 
@@ -145,36 +146,19 @@ export async function getGroupDetail(db: Db, groupId: string, viewerId: string |
     lateWithdrawNow: start > t && start - t <= GROUP.LATE_WITHDRAW_HOURS * HOUR_MS,
     canJoin: (g.status === "RECRUITING" || g.status === "FULL") && start > t,
     waitlistFull: waitlist.length >= GROUP.WAITLIST_MAX,
+    /** 現在在保留時間窗內（開打前 15 分鐘～開打） */
+    reserveOpen: inReserveWindow(g.startAt, at),
+    /** 檢視者現在可以按「立即保留」（FR-8.2；信用等條件按下後由 service 檢查並回報原因） */
+    canReserveNow:
+      g.status === "FULL" &&
+      mine?.status === "JOINED" &&
+      inReserveWindow(g.startAt, at) &&
+      !["ACTIVE", "FULFILLED"].includes(g.reservations[0]?.status ?? ""),
   };
 }
 export type GroupDetail = NonNullable<Awaited<ReturnType<typeof getGroupDetail>>>;
 
 // ── 共用 ─────────────────────────────────────────────────────────
-
-function isWriteConflict(e: unknown): boolean {
-  const code = (e as { code?: string })?.code;
-  const msg = String((e as { message?: string })?.message ?? "");
-  return code === "P2034" || /SQLITE_BUSY|database is locked|write conflict/i.test(msg);
-}
-
-/**
- * 同時有人搶最後一個名額時，transaction 可能因寫入衝突失敗：自動重試幾次；
- * 仍失敗或撞到 unique（同一人重複送出）時回傳友善錯誤，不讓使用者看到錯誤頁。
- */
-async function withConflictRetry<T>(
-  run: () => Promise<T>,
-  onUnique: () => T,
-  attempts = 3,
-): Promise<T> {
-  for (let i = 1; ; i++) {
-    try {
-      return await run();
-    } catch (e) {
-      if (isUniqueViolation(e)) return onUnique();
-      if (!isWriteConflict(e) || i >= attempts) throw e;
-    }
-  }
-}
 
 function label(g: { court: { name: string }; startAt: Date }) {
   return `${g.court.name} ${formatDateTime(g.startAt)}`;
@@ -562,8 +546,26 @@ function leaveInTx(db: Db, input: { groupId: string; userId: string; at: Date })
         at: input.at,
       });
     }
-    if (!cancelled) await syncGroupStatus(tx, g.id, input.at);
-    // Phase 7：人數掉到不足時釋出保留球
+    if (!cancelled) {
+      await syncGroupStatus(tx, g.id, input.at);
+      // 人數掉到不足（回到招募中）→ 釋出保留球（FR-8.5）
+      const after = await tx.group.findUniqueOrThrow({
+        where: { id: g.id },
+        select: { status: true },
+      });
+      if (after.status !== "FULL") {
+        await releaseReservationsInTx(tx, g.id, input.at, "成員退出，人數不足");
+      } else {
+        // 有人遞補、人數仍滿，但退出的人是保留的建立者：釋出，避免過期時記到已不在團裡的人身上
+        await releaseReservationsInTx(
+          tx,
+          g.id,
+          input.at,
+          "保留的人退出了揪團，其他成員可以再按「立即保留」",
+          { onlyCreatedBy: input.userId },
+        );
+      }
+    }
     return { ok: true as const, lateWithdraw, promotedUserId, newOrganizerId, cancelled };
   });
 }
@@ -591,7 +593,7 @@ async function cancelInTx(tx: Tx, groupId: string, at: Date, reason: string) {
       at,
     });
   }
-  // Phase 7：取消時釋出保留球
+  await releaseReservationsInTx(tx, groupId, at, "揪團取消", { skipNotifyUserId: g.organizerId });
 }
 
 export type OrganizerError = "NOT_FOUND" | "NOT_ORGANIZER" | "CLOSED" | "STARTED";
