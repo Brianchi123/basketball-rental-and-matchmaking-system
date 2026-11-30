@@ -19,7 +19,7 @@ npm run db:reset            # 建立 dev.db、套用 migration、載入種子資
 npm run dev                 # http://localhost:3000
 ```
 
-Demo 時讓手機連得到筆電：把 `.env` 的 `BASE_URL` 改成筆電區網 IP，然後執行 `npm run dev -- -H 0.0.0.0`。
+Demo 時讓手機連得到筆電：手機與筆電連同一個網路，執行 `npm run dev:lan`。`.env` 的 `BASE_URL="auto"` 會讓 Kiosk QR 自動使用筆電目前的區網 IP（換網路、改用熱點都不用改設定）；筆電也請用終端機顯示的 Network 網址開啟。
 
 ## 常用指令
 
@@ -56,7 +56,7 @@ Demo 時讓手機連得到筆電：把 `.env` 的 `BASE_URL` 改成筆電區網 
 ## Demo：掃碼借還球
 
 1. `npm run db:seed` 會印出 10 個 Kiosk 網址（`/kiosk/C01?key=…`），用筆電全螢幕開啟其中一個（建議 1280×800）。
-2. 手機與筆電連同一個網路，`.env` 的 `BASE_URL` 設成筆電區網 IP，以 `npm run dev -- -H 0.0.0.0` 啟動。
+2. 手機與筆電連同一個網路，以 `npm run dev:lan` 啟動（`BASE_URL="auto"` 會自動使用區網 IP）。
 3. 手機相機掃 Kiosk 上的 QR → 登入 → 確認借球 → Kiosk 顯示「第 N 格已開啟」。
 4. 還球：再掃一次同一個 Kiosk → 選球況 → 確認還球 → 模擬付款頁（LINE Pay／悠遊卡皆為模擬）。
 5. 相機掃不到時，手機開 `/scan`（頂部列的 QR 圖示）輸入 Kiosk 上的 6 碼代碼。
@@ -105,7 +105,7 @@ Demo 時讓手機連得到筆電：把 `.env` 的 `BASE_URL` 改成筆電區網 
 
 ## Demo 前檢查清單（spec.md §11.4）
 
-- [ ] 手機與筆電在同一網路（校園 Wi-Fi 若隔離裝置，改用手機熱點），`.env` 的 `BASE_URL` 設為筆電 IP，`npm run dev -- -H 0.0.0.0`
+- [ ] 手機與筆電在同一網路（校園 Wi-Fi 若隔離裝置，改用手機熱點），`BASE_URL="auto"`，以 `npm run dev:lan` 啟動
 - [ ] 手機相機掃 Kiosk QR 可開啟頁面
 - [ ] 鏡頭失敗時可用 `/scan` 手動代碼
 - [ ] 地圖圖磚載入正常（需網路）

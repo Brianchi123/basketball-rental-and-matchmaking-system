@@ -27,6 +27,6 @@
 - 介面設計、審查、修飾使用 **`/impeccable`** skill（時機見 spec.md §0.1）。
 
 ## 常用指令（Phase 0 完成後補齊）
-- `npm run dev` — 開發伺服器（demo 時用 `npm run dev -- -H 0.0.0.0`）
+- `npm run dev` — 開發伺服器（demo 讓手機連線時用 `npm run dev:lan`，Kiosk QR 會自動用區網 IP）
 - `npm test` / `npm run test:e2e`
 - `npm run db:reset` — 重設資料庫並載入種子資料
