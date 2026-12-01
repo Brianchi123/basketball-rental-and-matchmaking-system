@@ -1,4 +1,6 @@
-<title>籃球租借系統 ERD</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Court Ball ERD</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
   /* Layout: one-screen viewer — slim toolbar on top, the diagram canvas fills the rest; tokens from the app's DESIGN.md */
@@ -46,7 +48,7 @@
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-pill); padding: 2px; background: var(--bg); }
   .seg button {
     border: 0; background: transparent; color: var(--muted); font: 500 0.875rem/1 var(--font);
-    padding: 7px 14px; border-radius: var(--r-pill); cursor: pointer;
+    padding: 7px 14px; white-space: nowrap; border-radius: var(--r-pill); cursor: pointer;
   }
   .seg button[aria-pressed="true"] { background: var(--orange); color: var(--on-orange); }
   .zoom { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
@@ -84,22 +86,22 @@
 </style>
 
 <header>
-  <h1>籃球租借系統 ERD<small>20 張表</small></h1>
-  <div class="seg" role="group" aria-label="選擇圖">
-    <button id="tab-full" aria-pressed="true" data-view="full">完整欄位</button>
-    <button id="tab-overview" aria-pressed="false" data-view="overview">關聯總覽</button>
+  <h1>Court Ball Rental ERD<small>20 tables</small></h1>
+  <div class="seg" role="group" aria-label="Choose diagram">
+    <button id="tab-full" aria-pressed="true" data-view="full">Full attributes</button>
+    <button id="tab-overview" aria-pressed="false" data-view="overview">Relationships</button>
   </div>
   <div class="zoom">
-    <button id="zoom-out" aria-label="縮小">−</button>
+    <button id="zoom-out" aria-label="Zoom out">−</button>
     <output id="zoom-level">100%</output>
-    <button id="zoom-in" aria-label="放大">＋</button>
-    <button id="zoom-fit">整張圖</button>
+    <button id="zoom-in" aria-label="Zoom in">＋</button>
+    <button id="zoom-fit">Fit</button>
   </div>
 </header>
-<nav class="tables" id="tables" aria-label="跳到資料表"><span>跳到資料表</span></nav>
-<main id="stage" aria-label="ERD 圖，可拖曳與縮放">
-  <div class="msg" id="msg">載入圖中…</div>
-  <div class="hint">滾輪或雙指縮放・拖曳移動・點資料表名稱跳過去・鍵盤 ＋ − 0</div>
+<nav class="tables" id="tables" aria-label="Jump to table"><span>Jump to</span></nav>
+<main id="stage" aria-label="ERD diagram, drag to pan and scroll to zoom">
+  <div class="msg" id="msg">Loading diagram…</div>
+  <div class="hint">Scroll or pinch to zoom · drag to pan · click a table name to jump · keys + − 0</div>
 </main>
 
 <script>
@@ -109,7 +111,7 @@
   const zoomOut = document.getElementById("zoom-out");
   const zoomIn = document.getElementById("zoom-in");
   const zoomLevel = document.getElementById("zoom-level");
-  const files = { full: "erd-full.svg", overview: "erd-overview.svg" };
+  const files = { full: "erd-en-full.svg", overview: "erd-en-overview.svg" };
   const cache = {};
   let svg = null, W = 1, H = 1;
   let k = 1, vx = 0, vy = 0, fitK = 1;
@@ -148,7 +150,7 @@
         cache[view] = await res.text();
       }
     } catch (e) {
-      document.getElementById("msg").textContent = "圖檔載入失敗，請重新整理頁面。";
+      document.getElementById("msg").textContent = "Could not load the diagram. Reload the page to try again.";
       return;
     }
     document.getElementById("msg").hidden = true;
